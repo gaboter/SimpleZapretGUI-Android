@@ -397,7 +397,7 @@ private fun ColumnScope.About(s: UiState, a: Actions, open: (Route) -> Unit, bac
             Label("Версия ${s.version}", T.body.copy(color = C.second))
         }
     }
-    UpdateCard(s.update, a)
+    UpdateCard(s.update, a, open)
     Label("Открывает Discord, YouTube и другие сайты, которые провайдер блокирует или замедляет.")
     Label("Это не VPN-сервис: трафик идёт к сайтам напрямую, без чужих серверов. Значок ключа вверху экрана " +
         "появляется, потому что приложение пропускает соединения через себя прямо на устройстве.", T.body.copy(color = C.second))
@@ -412,7 +412,7 @@ private fun ColumnScope.About(s: UiState, a: Actions, open: (Route) -> Unit, bac
 }
 
 @Composable
-private fun UpdateCard(u: Update, a: Actions) = Card {
+private fun UpdateCard(u: Update, a: Actions, open: (Route) -> Unit) = Card {
     Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
         when (u) {
             Update.None, Update.Checking -> Label("Проверяю обновления", T.body.copy(color = C.second))
@@ -429,6 +429,10 @@ private fun UpdateCard(u: Update, a: Actions) = Card {
             Update.Installing -> Label("Подтвердите установку в окне Android", T.body.copy(color = C.second))
             is Update.Failed -> {
                 Label(u.reason, T.body.copy(color = C.warn))
+                if (u.details) {
+                    Label("Что удалось выяснить, записано в отчёт.", T.small)
+                    Button("Открыть отчёт", true, Modifier.fillMaxWidth()) { open(Route.REPORT) }
+                }
                 Button("Повторить", modifier = Modifier.fillMaxWidth(), onClick = a::checkUpdate)
             }
         }

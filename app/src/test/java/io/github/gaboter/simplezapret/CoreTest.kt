@@ -181,6 +181,15 @@ class CoreTest {
         assertNull(Updates.parse(json("https://example.com/a.apk")))
     }
 
+    @Test fun `блокировка Play Защиты не путается с отменой`() {
+        fun of(s: Int, m: String?) = io.github.gaboter.simplezapret.data.Refusal.of(s, m).name
+        assertEquals("PROTECT", of(3, "INSTALL_FAILED_VERIFICATION_FAILURE: Install not allowed for file:///data/app/vmdl1.tmp"))
+        assertEquals("CANCELLED", of(3, "INSTALL_FAILED_ABORTED: User rejected permissions"))
+        assertEquals("CANCELLED", of(3, null))
+        assertEquals("MISMATCH", of(5, "INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
+        assertEquals("OTHER", of(1, null))
+    }
+
     @Test fun `версии сравниваются по числам`() {
         assertTrue(Updates.newer("1.10.0", "1.9.9")); assertFalse(Updates.newer("1.0.0", "1.0.0")); assertFalse(Updates.newer("1.0", "1.0.1"))
     }

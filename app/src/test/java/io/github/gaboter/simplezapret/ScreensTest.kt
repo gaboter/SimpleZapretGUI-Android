@@ -86,6 +86,7 @@ class ScreensTest {
     @Test @Config(qualifiers = TABLET) fun tabletSettings() = shot("tablet-settings", start = Route.SETTINGS)
 
     @Test fun about() = shot("phone-about", state.copy(update = Update.Found(Release("1.2.0", "Новые стратегии", "", 1))), Route.ABOUT)
+    @Test fun aboutBlocked() = shot("phone-about-blocked", state.copy(update = Update.Failed("Play Защита заблокировала установку", true)), Route.ABOUT)
     @Test fun aboutLoading() = shot("phone-about-loading", state.copy(update = Update.Loading(.4f)), Route.ABOUT)
     @Test @Config(qualifiers = TABLET) fun tabletAbout() = shot("tablet-about", state.copy(update = Update.Latest), Route.ABOUT)
     @Test fun report() = shot("phone-report", state.copy(report = "SimpleZapret 1.1.0\n\nОшибки\nнет"), Route.REPORT)

@@ -8,6 +8,7 @@ import android.content.pm.PackageInstaller
 import io.github.gaboter.simplezapret.App
 import io.github.gaboter.simplezapret.engine.Bypass
 import io.github.gaboter.simplezapret.engine.BypassState
+import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -32,7 +33,8 @@ sealed interface Update {
     data class Loading(val part: Float) : Update
     /** Файл передан Android, дальше решает системное окно. */
     data object Installing : Update
-    data class Failed(val reason: String) : Update
+    /** details — в отчёте об ошибке есть разбор. */
+    data class Failed(val reason: String, val details: Boolean = false) : Update
 }
 
 data class Release(val version: String, val notes: String, val apk: String, val size: Long)
@@ -42,6 +44,7 @@ class Updates(private val app: App, private val current: String) {
     private val mutable = MutableStateFlow<Update>(Update.None)
     val state: StateFlow<Update> = mutable
     private var job: Job? = null
+    private val apk = File(app.cacheDir, "update.apk")
 
     fun check() {
         if (job?.isActive == true) return
@@ -72,23 +75,27 @@ class Updates(private val app: App, private val current: String) {
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(app.packageName)
                 id = installer.createSession(params)
-                installer.openSession(id).use { session ->
-                    var done = 0L
-                    session.openWrite("update.apk", 0, release.size).use { out ->
-                        c.inputStream.use { inp ->
-                            val buf = ByteArray(64 * 1024)
-                            while (true) {
-                                ensureActive()
-                                val n = inp.read(buf)
-                                if (n < 0) break
-                                out.write(buf, 0, n)
-                                done += n
-                                mutable.value = Update.Loading(done.toFloat() / release.size)
-                            }
+                // файл остаётся до следующей проверки: по нему разбираем отказ
+                var done = 0L
+                apk.outputStream().use { out ->
+                    c.inputStream.use { inp ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            ensureActive()
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            mutable.value = Update.Loading(done.toFloat() / release.size)
                         }
+                    }
+                }
+                if (done != release.size) throw IOException("файл скачан не полностью")
+                installer.openSession(id).use { session ->
+                    session.openWrite("update.apk", 0, release.size).use { out ->
+                        apk.inputStream().use { it.copyTo(out) }
                         session.fsync(out)
                     }
-                    if (done != release.size) throw IOException("файл скачан не полностью")
                     // после установки Android закроет приложение, а обход надо вернуть
                     val on = Bypass.state.value is BypassState.On
                     app.settings.update { it.copy(resume = on) }
@@ -104,10 +111,23 @@ class Updates(private val app: App, private val current: String) {
         }
     }
 
-    fun fail(reason: String) {
+    fun fail(reason: String, details: Boolean = false) {
         app.settings.update { it.copy(resume = false) }
         Journal.add("Обновление: $reason")
-        mutable.value = Update.Failed(reason)
+        mutable.value = Update.Failed(reason, details)
+    }
+
+    /** Android отказал в установке: записываем разбор в отчёт. */
+    fun refused(status: Int, legacy: Int, message: String?) {
+        val refusal = Refusal.of(status, message)
+        if (refusal == Refusal.CANCELLED) return fail(refusal.text)
+        val text = try {
+            InstallCheck(app).report(refusal, status, legacy, message, apk)
+        } catch (e: Exception) {
+            "Ответ Android: $status / $legacy, $message\nРазбор не удался: $e"
+        }
+        app.reports.note(refusal.text, text)
+        fail(refusal.text, true)
     }
 
     private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -158,10 +178,17 @@ class InstallReceiver : BroadcastReceiver() {
                 context.startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
-            PackageInstaller.STATUS_FAILURE_ABORTED -> app.updates.fail("Установка отменена")
-            PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE ->
-                app.updates.fail("Android не принял обновление: другая подпись или версия")
-            else -> app.updates.fail("Android не установил обновление (код $status)")
+            else -> {
+                val pending = goAsync()
+                app.scope.launch(Dispatchers.IO) {
+                    try {
+                        app.updates.refused(status, intent.getIntExtra("android.content.pm.extra.LEGACY_STATUS", 0),
+                            intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE))
+                    } finally {
+                        pending.finish()
+                    }
+                }
+            }
         }
     }
 }

@@ -41,6 +41,8 @@ class Reports(private val context: Context, private val settings: () -> Settings
 
     fun record(title: String, e: Throwable) = write(title, e.stackTraceToString().take(6000))
 
+    fun note(title: String, text: String) = write(title, text)
+
     @Synchronized
     private fun write(title: String, text: String) {
         val time = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.ROOT).format(Date())

@@ -115,8 +115,10 @@ class MainActivity : ComponentActivity() {
         override fun loadApps() {
             app.scope.launch {
                 apps.value = withContext(Dispatchers.IO) {
-                    packageManager.getInstalledApplications(0)
-                        .filter { it.packageName != packageName && packageManager.getLaunchIntentForPackage(it.packageName) != null }
+                    packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                        .map { it.activityInfo.applicationInfo }
+                        .distinctBy { it.packageName }
+                        .filter { it.packageName != packageName }
                         .map { AppInfo(it.packageName, it.loadLabel(packageManager).toString()) }
                         .sortedBy { it.name.lowercase() }
                 }
