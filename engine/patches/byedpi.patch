@@ -1,12 +1,14 @@
 diff --git a/conev.h b/conev.h
-index 88b091a..6a09686 100644
+index 88b091a..9418e85 100644
 --- a/conev.h
 +++ b/conev.h
-@@ -86,6 +86,7 @@ struct eval {
+@@ -86,6 +86,9 @@ struct eval {
      uint64_t dp_mask;
      int detect;
      bool mark; //
 +    int resp_tries;
++    int syn_tries;
++    bool connecting;
      
      bool restore_ttl;
      bool restore_md5;
@@ -39,7 +41,7 @@ index ba7885c..0c46874 100644
 +    return sendto(sfd, buffer, n, 0, dst, SA_SIZE(dst));
  }
 diff --git a/extend.c b/extend.c
-index fefa16e..6ca9743 100644
+index fefa16e..13c0b4f 100644
 --- a/extend.c
 +++ b/extend.c
 @@ -116,7 +116,7 @@ int connect_hook(struct poolhd *pool, struct eval *val,
@@ -51,7 +53,7 @@ index fefa16e..6ca9743 100644
          struct elem_i *e = cache_get(dst);
          if (e) {
              val->dp_mask = e->dp_mask;
-@@ -367,6 +367,36 @@ static int on_trigger(int type, struct poolhd *pool, struct eval *val)
+@@ -367,6 +367,86 @@ static int on_trigger(int type, struct poolhd *pool, struct eval *val)
  }
  
  
@@ -71,9 +73,59 @@ index fefa16e..6ca9743 100644
 +}
 +
 +
++/* Lost SYNs: the kernel repeats them from the same port, and the network keeps
++ * dropping that flow. A new socket has a new port and usually gets through. */
++#define SYN_TRIES 6
++
++void wait_connect(struct poolhd *pool, struct eval *client)
++{
++    if (!params.resp_ms || client->syn_tries >= SYN_TRIES) {
++        return;
++    }
++    client->connecting = true;
++    remove_timer(pool, client);
++    set_timer(pool, client,
++        params.resp_ms * 2 + client->syn_tries * params.resp_ms / 2);
++}
++
++
++void connect_done(struct poolhd *pool, struct eval *client)
++{
++    if (client->connecting) {
++        client->connecting = false;
++        remove_timer(pool, client);
++    }
++}
++
++
++static int connect_again(struct poolhd *pool, struct eval *client)
++{
++    struct eval *old = client->pair;
++    union sockaddr_u dst = old->addr;
++    evcb_t next = old->cb, cb = client->cb;
++    
++    client->connecting = false;
++    client->syn_tries++;
++    LOG(LOG_S, "no connection, fd=%d\n", old->fd);
++    
++    client->pair = 0;
++    old->pair = 0;
++    del_event(pool, old);
++    
++    if (create_conn(pool, client, &dst, next)) {
++        return -1;
++    }
++    client->cb = cb;
++    return 0;
++}
++
++
 +int on_silence(struct poolhd *pool, struct eval *client)
 +{
 +    struct eval *remote = client->pair;
++    if (remote && client->connecting) {
++        return connect_again(pool, client);
++    }
 +    if (!remote || remote->recv_count || !client->sq_buff) {
 +        return 0;
 +    }
@@ -88,7 +140,15 @@ index fefa16e..6ca9743 100644
  static int on_torst(struct poolhd *pool, struct eval *val)
  {
      if (on_trigger(DETECT_TORST, pool, val) == 0) {
-@@ -522,6 +552,17 @@ ssize_t tcp_send_hook(struct poolhd *pool,
+@@ -510,6 +590,7 @@ ssize_t tcp_send_hook(struct poolhd *pool,
+     
+     if (!skip) {
+         struct eval *client = remote->pair;
++        connect_done(pool, client);
+     
+         if (client->recv_count == *n 
+                 && setup_conn(client, buff->data, *n) < 0) {
+@@ -522,6 +603,17 @@ ssize_t tcp_send_hook(struct poolhd *pool,
          else {
              LOG(LOG_S, "desync TCP: group=%d, round=%d, fd=%d\n", client->dp->id, r, remote->fd);
              sn = desync(pool, remote, buff, n, wait);
@@ -106,7 +166,7 @@ index fefa16e..6ca9743 100644
          }
      }
      if (skip) {
-@@ -563,6 +604,9 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
+@@ -563,6 +655,9 @@ ssize_t tcp_recv_hook(struct poolhd *pool,
          return -1;
      }
      val->recv_count += n;
@@ -116,7 +176,7 @@ index fefa16e..6ca9743 100644
      if (val->round_sent == 0) {
          val->round_count++;
          val->pair->round_sent = 0;
-@@ -627,7 +671,7 @@ ssize_t udp_hook(struct eval *val,
+@@ -627,7 +722,7 @@ ssize_t udp_hook(struct eval *val,
          pair->dp = dp;
      }
      if (!check_round(dp->rounds, r)) {
@@ -126,14 +186,18 @@ index fefa16e..6ca9743 100644
      LOG(LOG_S, "desync UDP: group=%d, round=%d, fd=%d\n", dp->id, r, val->fd);
      return desync_udp(val->fd, buffer, n, &dst->sa, dp);
 diff --git a/extend.h b/extend.h
-index 62f0844..8398871 100644
+index 62f0844..be6041d 100644
 --- a/extend.h
 +++ b/extend.h
-@@ -8,6 +8,8 @@
+@@ -8,6 +8,12 @@
  
  int socket_mod(int fd);
  
 +int on_silence(struct poolhd *pool, struct eval *client);
++
++void wait_connect(struct poolhd *pool, struct eval *client);
++
++void connect_done(struct poolhd *pool, struct eval *client);
 +
  int connect_hook(struct poolhd *pool, struct eval *val, 
          const union sockaddr_u *dst, evcb_t next);
@@ -189,7 +253,7 @@ index 72366f4..c32c48e 100644
      size_t bfsize;
      union sockaddr_u baddr;
 diff --git a/proxy.c b/proxy.c
-index 26a0d66..9aab9eb 100644
+index 26a0d66..8ce1a78 100644
 --- a/proxy.c
 +++ b/proxy.c
 @@ -406,7 +406,7 @@ int create_conn(struct poolhd *pool,
@@ -201,7 +265,15 @@ index 26a0d66..9aab9eb 100644
      if (setsockopt(sfd, IPPROTO_TCP,
              TCP_SYNCNT, (char *)&syn_count, sizeof(syn_count))) {
          uniperror("setsockopt TCP_SYNCNT");
-@@ -648,6 +648,9 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
+@@ -463,6 +463,7 @@ int create_conn(struct poolhd *pool,
+     #endif
+     pair->flag = FLAG_CONN;
+     val->cb = &on_ignore;
++    wait_connect(pool, val);
+     return 0;
+ }
+ 
+@@ -648,6 +649,9 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
      ssize_t n = 0;
      struct eval *pair = val->pair;
      
@@ -211,7 +283,7 @@ index 26a0d66..9aab9eb 100644
      if (etype & POLLOUT || etype == POLLTIMEOUT) {
          LOG(LOG_S, "pollout (fd=%d)\n", val->fd);
          val = pair;
-@@ -724,6 +727,18 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
+@@ -724,6 +728,18 @@ int on_tunnel(struct poolhd *pool, struct eval *val, int etype)
  }
  
  
@@ -230,7 +302,7 @@ index 26a0d66..9aab9eb 100644
  int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
  {
      struct buffer *buff = buff_ppop(pool, params.bfsize);
-@@ -778,7 +793,28 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
+@@ -778,7 +794,28 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
                  LOG(LOG_E, "udp parse error\n");
                  return -1;
              }
@@ -260,7 +332,7 @@ index 26a0d66..9aab9eb 100644
                  if (params.baddr.sa.sa_family == AF_INET6) {
                      map_fix(&addr, 6);
                  }
-@@ -789,15 +825,19 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
+@@ -789,15 +826,19 @@ int on_udp_tunnel(struct poolhd *pool, struct eval *val, int et)
                  LOG(LOG_S, "udp addr: fd=%d, addr=%s:%d\n", 
                      val->fd, ADDR_STR, ntohs(addr.in.sin_port));
                      
@@ -284,3 +356,21 @@ index 26a0d66..9aab9eb 100644
              map_fix(&addr, 0);
              memset(buff->data, 0, S_SIZE_I6);
              
+@@ -924,6 +965,7 @@ int on_connect(struct poolhd *pool, struct eval *val, int et)
+         }
+         val->cb = &on_tunnel;
+         val->pair->cb = &on_tunnel;
++        connect_done(pool, val->pair);
+     }
+     if (resp_error(val->pair->fd,
+             error, val->pair->flag) < 0) {
+@@ -936,6 +978,9 @@ int on_connect(struct poolhd *pool, struct eval *val, int et)
+ 
+ int on_ignore(struct poolhd *pool, struct eval *val, int etype)
+ {
++    if (etype == POLLTIMEOUT) {
++        return on_silence(pool, val);
++    }
+     return (etype & (POLLHUP | POLLERR | POLLRDHUP)) ? -1 : 0;
+ }
+ 

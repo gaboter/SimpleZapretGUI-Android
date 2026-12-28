@@ -25,6 +25,8 @@ data class Settings(
     val blockQuic: Boolean = true,
     val autostart: Boolean = false,
     val excludedApps: Set<String> = emptySet(),
+    /** Обход работал перед обновлением, после установки его надо вернуть. */
+    val resume: Boolean = false,
     val reports: Map<Network, TestReport> = emptyMap(),
 ) {
     /** Подбор для этой сети, а если его нет — для другой: это лучше, чем ничего. */

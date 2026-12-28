@@ -11,7 +11,7 @@ Discord и YouTube на телефоне и планшете в одну кно�
 2. Root и nfqws — ближе к Windows, но нужен root.
 3. Форк ByeByeDPI — GPL и чужая программа.
 
-Код ByeByeDPI (GPL) не используется. ByeDPI и hev-socks5-tunnel — MIT.
+Код ByeByeDPI (GPL-3.0) не используется. Из его списка стратегий взяты 11 строк параметров, отобранных замерами, источник указан в README. ByeDPI и hev-socks5-tunnel — MIT.
 
 ## Как устроено
 приложения → VPN-интерфейс → hev-socks5-tunnel → ByeDPI (127.0.0.1) → сайт напрямую.

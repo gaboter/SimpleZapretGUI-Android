@@ -1,6 +1,7 @@
 package io.github.gaboter.simplezapret.ui
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -29,6 +30,7 @@ import io.github.gaboter.simplezapret.BuildConfig
 import io.github.gaboter.simplezapret.core.Hosts
 import io.github.gaboter.simplezapret.data.Journal
 import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.data.Updates
 import io.github.gaboter.simplezapret.engine.Bypass
 import io.github.gaboter.simplezapret.engine.BypassState
@@ -42,7 +44,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
     private val apps = MutableStateFlow<List<AppInfo>>(emptyList())
-    private val update = MutableStateFlow<Updates.Result?>(null)
+    private val report = MutableStateFlow("")
     private var reload: Job? = null
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -61,7 +63,9 @@ class MainActivity : ComponentActivity() {
             val detections by app.checks.detections.collectAsStateWithLifecycle()
             val journal by Journal.lines.collectAsStateWithLifecycle()
             val appList by apps.collectAsState()
-            val found by update.collectAsState()
+            val found by app.updates.state.collectAsStateWithLifecycle()
+            val crashed by app.reports.crashed.collectAsStateWithLifecycle()
+            val reportText by report.collectAsState()
             var uptime by remember { mutableLongStateOf(0L) }
             var network by remember { mutableStateOf(Bypass.network(this)) }
 
@@ -80,7 +84,7 @@ class MainActivity : ComponentActivity() {
             }
             AppScreen(
                 UiState(bypass, uptime, settings, network, health, test, detections, appList, journal,
-                    BuildConfig.VERSION_NAME, found?.text),
+                    BuildConfig.VERSION_NAME, found, crashed, reportText),
                 actions,
             )
         }
@@ -122,18 +126,41 @@ class MainActivity : ComponentActivity() {
         override fun copyJournal() {
             val text = "SimpleZapret ${BuildConfig.VERSION_NAME}, Android ${Build.VERSION.RELEASE}, ${Build.MANUFACTURER} ${Build.MODEL}\n" +
                 Journal.lines.value.joinToString("\n")
-            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Журнал", text))
+            copy("Журнал", text)
         }
 
         override fun checkUpdate() {
-            update.value?.page?.let {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it)))
-                return
-            }
-            update.value = Updates.Result("Проверяю")
-            app.scope.launch { update.value = withContext(Dispatchers.IO) { Updates.check(BuildConfig.VERSION_NAME) } }
+            // уже найденную версию не теряем, пока человек решает
+            if (app.updates.state.value !is Update.Found) app.updates.check()
         }
+        override fun installUpdate() = app.updates.install()
+        override fun openRepo() = view(Uri.parse(Updates.REPO))
+
+        override fun loadReport() {
+            app.scope.launch(Dispatchers.IO) { report.value = app.reports.text() }
+        }
+
+        override fun sendReport() {
+            copy("Отчёт", report.value)
+            view(app.reports.issue())
+        }
+
+        override fun shareReport() {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, report.value)
+            startActivity(Intent.createChooser(send, "Отчёт об ошибке"))
+        }
+
+        override fun dismissCrash() = app.reports.seen()
     }
+
+    private fun view(uri: Uri) = try {
+        startActivity(Intent(Intent.ACTION_VIEW, uri))
+    } catch (_: ActivityNotFoundException) {
+        Journal.add("Нет браузера, чтобы открыть страницу")
+    }
+
+    private fun copy(title: String, text: String) =
+        getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(title, text))
 
     private fun allowed(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 

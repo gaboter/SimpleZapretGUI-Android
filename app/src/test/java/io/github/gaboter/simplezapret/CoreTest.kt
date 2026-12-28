@@ -174,6 +174,13 @@ class CoreTest {
         assertEquals(Code.CERT, Probe.classify(javax.net.ssl.SSLHandshakeException("x").apply { initCause(java.security.cert.CertificateException()) }))
     }
 
+    @Test fun `из релиза берётся APK только из своего репозитория`() {
+        fun json(url: String) = """{"tag_name":"v1.2.0","body":null,"assets":[{"browser_download_url":"x.txt","size":1},{"browser_download_url":"$url","size":42}]}"""
+        val good = "${Updates.REPO}/releases/download/v1.2.0/SimpleZapret-1.2.0.apk"
+        assertEquals(io.github.gaboter.simplezapret.data.Release("1.2.0", "", good, 42), Updates.parse(json(good)))
+        assertNull(Updates.parse(json("https://example.com/a.apk")))
+    }
+
     @Test fun `версии сравниваются по числам`() {
         assertTrue(Updates.newer("1.10.0", "1.9.9")); assertFalse(Updates.newer("1.0.0", "1.0.0")); assertFalse(Updates.newer("1.0", "1.0.1"))
     }

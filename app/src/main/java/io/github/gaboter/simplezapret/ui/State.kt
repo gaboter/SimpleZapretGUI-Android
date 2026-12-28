@@ -3,10 +3,11 @@ package io.github.gaboter.simplezapret.ui
 import io.github.gaboter.simplezapret.core.Detection
 import io.github.gaboter.simplezapret.data.Network
 import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.engine.BypassState
 import io.github.gaboter.simplezapret.engine.TestRun
 
-enum class Route { HOME, TEST, DETECTOR, SETTINGS, STRATEGY, SITES, APPS, CUSTOM, JOURNAL }
+enum class Route { HOME, TEST, DETECTOR, SETTINGS, STRATEGY, SITES, APPS, CUSTOM, JOURNAL, ABOUT, REPORT }
 
 data class AppInfo(val id: String, val name: String)
 
@@ -22,7 +23,10 @@ data class UiState(
     val apps: List<AppInfo> = emptyList(),
     val journal: List<String> = emptyList(),
     val version: String = "1.0.0",
-    val update: String? = null,
+    val update: Update = Update.None,
+    /** В прошлый раз приложение упало. */
+    val crashed: Boolean = false,
+    val report: String = "",
 )
 
 /** Всё, что может сделать человек. Пустые действия нужны снимкам экранов. */
@@ -37,4 +41,10 @@ open class Actions {
     open fun loadApps() {}
     open fun copyJournal() {}
     open fun checkUpdate() {}
+    open fun installUpdate() {}
+    open fun openRepo() {}
+    open fun loadReport() {}
+    open fun sendReport() {}
+    open fun shareReport() {}
+    open fun dismissCrash() {}
 }

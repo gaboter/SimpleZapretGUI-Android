@@ -88,6 +88,7 @@ class Checks(private val app: App) {
             } catch (e: Exception) {
                 testState.value = TestRun(error = e.message ?: "Автотест не удался")
                 Journal.add("Автотест не удался: ${e.message}")
+                if (e !is AutoTest.NoNetwork) app.reports.record("Автотест не удался", e)
             }
         }
     }

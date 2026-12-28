@@ -6,7 +6,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import io.github.gaboter.simplezapret.core.*
 import io.github.gaboter.simplezapret.data.Network
+import io.github.gaboter.simplezapret.data.Release
 import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.engine.BypassState
 import io.github.gaboter.simplezapret.engine.TestRun
 import io.github.gaboter.simplezapret.ui.*
@@ -82,6 +84,22 @@ class ScreensTest {
     @Test @Config(qualifiers = TABLET) fun tabletTest() = shot("tablet-test")
     @Test @Config(qualifiers = TABLET) fun tabletDetector() = shot("tablet-detector", start = Route.DETECTOR)
     @Test @Config(qualifiers = TABLET) fun tabletSettings() = shot("tablet-settings", start = Route.SETTINGS)
+
+    @Test fun about() = shot("phone-about", state.copy(update = Update.Found(Release("1.2.0", "Новые стратегии", "", 1))), Route.ABOUT)
+    @Test fun aboutLoading() = shot("phone-about-loading", state.copy(update = Update.Loading(.4f)), Route.ABOUT)
+    @Test @Config(qualifiers = TABLET) fun tabletAbout() = shot("tablet-about", state.copy(update = Update.Latest), Route.ABOUT)
+    @Test fun report() = shot("phone-report", state.copy(report = "SimpleZapret 1.1.0\n\nОшибки\nнет"), Route.REPORT)
+    @Test @Config(qualifiers = SMALL) fun crashSmall() = shot("small-crash", state.copy(crashed = true))
+
+    @Test fun aboutOpensFromHomeAndChecksUpdate() {
+        var checks = 0
+        rule.setContent { AppScreen(state, object : Actions() { override fun checkUpdate() { checks++ } }) }
+        rule.onNodeWithContentDescription("О программе").performClick()
+        rule.onNodeWithText("Проверяю обновления").assertIsDisplayed()
+        assertEquals(1, checks)
+        rule.onNodeWithContentDescription("Назад").performClick()
+        rule.onNodeWithText("Обход работает").assertIsDisplayed()
+    }
 
     @Test fun switchTogglesAndTabsWork() {
         var toggled = 0

@@ -80,6 +80,7 @@ class BypassService : VpnService() {
             Journal.add("Обход включён, ${network.title}, стратегия: ${app.settings.value.strategyTitle}")
         } catch (e: Exception) {
             Journal.add("Не удалось включить обход: ${e.message}")
+            app.reports.record("Не удалось включить обход", e)
             shutdown(BypassState.Failed(e.message ?: "Не удалось включить обход"))
         }
     }

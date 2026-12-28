@@ -1,6 +1,7 @@
 package io.github.gaboter.simplezapret.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -42,10 +43,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import io.github.gaboter.simplezapret.R
 import io.github.gaboter.simplezapret.core.CommandLine
 import io.github.gaboter.simplezapret.core.Detection
 import io.github.gaboter.simplezapret.core.Hosts
@@ -54,6 +57,7 @@ import io.github.gaboter.simplezapret.core.Recipes
 import io.github.gaboter.simplezapret.core.Score
 import io.github.gaboter.simplezapret.core.Services
 import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.engine.BypassState
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -78,22 +82,27 @@ fun AppScreen(s: UiState, a: Actions, start: Route = Route.HOME) {
     var route by rememberSaveable { mutableStateOf(start) }
     // откуда открыли выбор стратегии: с главной или из настроек
     var origin by rememberSaveable { mutableStateOf(Route.SETTINGS) }
-    val open: (Route) -> Unit = { origin = route.tab(); route = it }
+    val open: (Route) -> Unit = {
+        if (route.tab() == route) origin = route
+        route = it
+    }
+    // вложенный экран относится к разделу, из которого его открыли
+    val section = if (route.tab() == route) route else origin
     BoxWithConstraints(Modifier.fillMaxSize().background(C.screen)) {
         val wide = maxWidth >= 840.dp
-        val back = { route = if (route.tab() != route) origin else Route.HOME }
+        val back = { route = if (section != route) origin else Route.HOME }
         BackHandler(route != Route.HOME, back)
         if (wide) {
             val shown = if (route == Route.HOME) Route.TEST else route
             Row(Modifier.fillMaxSize()) {
                 Box(Modifier.width(400.dp).fillMaxHeight().background(C.panel)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))) {
-                    Home(s, a) { open(Route.STRATEGY) }
+                    Home(s, a, open)
                 }
                 Column(Modifier.weight(1f)
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))) {
                     Row(Modifier.padding(24.dp, 16.dp, 24.dp, 0.dp), Arrangement.spacedBy(8.dp)) {
-                        tabs.drop(1).forEach { t -> TopTab(t, t.route == shown.tab()) { route = t.route } }
+                        tabs.drop(1).forEach { t -> TopTab(t, t.route == if (route == Route.HOME) shown else section) { route = t.route } }
                     }
                     Section(shown, s, a, 24, open, back)
                 }
@@ -101,10 +110,10 @@ fun AppScreen(s: UiState, a: Actions, start: Route = Route.HOME) {
         } else {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                 Box(Modifier.weight(1f)) {
-                    if (route == Route.HOME) Home(s, a) { open(Route.STRATEGY) } else Section(route, s, a, 16, open, back)
+                    if (route == Route.HOME) Home(s, a, open) else Section(route, s, a, 16, open, back)
                 }
                 Row(Modifier.fillMaxWidth().background(C.panel).navigationBarsPadding()) {
-                    tabs.forEach { t -> BottomTab(t, t.route == route.tab(), Modifier.weight(1f)) { route = t.route } }
+                    tabs.forEach { t -> BottomTab(t, t.route == section, Modifier.weight(1f)) { route = t.route } }
                 }
             }
         }
@@ -146,6 +155,8 @@ private fun Section(route: Route, s: UiState, a: Actions, pad: Int, open: (Route
                 Route.SITES -> Sites(s, a, back)
                 Route.CUSTOM -> Custom(s, a, back)
                 Route.JOURNAL -> JournalScreen(s, a, back)
+                Route.ABOUT -> About(s, a, open, back)
+                Route.REPORT -> Report(s, a, back)
                 else -> Unit
             }
         }
@@ -154,11 +165,12 @@ private fun Section(route: Route, s: UiState, a: Actions, pad: Int, open: (Route
 
 // ---------------------------------------------------------------- главная
 @Composable
-private fun Home(s: UiState, a: Actions, openStrategy: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Home(s: UiState, a: Actions, open: (Route) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
         Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
+        if (s.crashed) CrashCard(a, open)
         PowerSwitch(
             when (s.bypass) {
                 is BypassState.On -> Knob.ON
@@ -178,7 +190,7 @@ private fun Home(s: UiState, a: Actions, openStrategy: () -> Unit) = BoxWithCons
         }
         Row(
             Modifier.widthIn(max = 312.dp).fillMaxWidth().clip(RoundedCornerShape(D.field)).background(C.card)
-                .clickable(role = Role.Button, onClick = openStrategy).heightIn(min = 56.dp).padding(16.dp, 8.dp),
+                .clickable(role = Role.Button, onClick = { open(Route.STRATEGY) }).heightIn(min = 56.dp).padding(16.dp, 8.dp),
             Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -198,6 +210,21 @@ private fun Home(s: UiState, a: Actions, openStrategy: () -> Unit) = BoxWithCons
                 }
             }
             IconButton(Icons.refresh, "Проверить доступность", onClick = a::checkHealth)
+        }
+    }
+    Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+        IconButton(Icons.help, "О программе") { open(Route.ABOUT) }
+    }
+}
+
+@Composable
+private fun CrashCard(a: Actions, open: (Route) -> Unit) = Card(Modifier.padding(top = 32.dp).widthIn(max = 312.dp)) {
+    Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) {
+        Label("В прошлый раз приложение упало", T.title)
+        Label("Отправьте отчёт, и ошибку будет проще исправить.", T.small)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button("Отчёт", true) { a.dismissCrash(); open(Route.REPORT) }
+            Button("Не сейчас", onClick = a::dismissCrash)
         }
     }
 }
@@ -346,7 +373,9 @@ private fun ColumnScope.SettingsScreen(s: UiState, a: Actions, open: (Route) -> 
     Card {
         Line("Журнал", "Пригодится, если что-то не работает", Icons.log, { open(Route.JOURNAL) })
         Line()
-        Line("Проверить обновления", s.update ?: "Версия ${s.version}", Icons.download, a::checkUpdate)
+        Line("Отчёт об ошибке", "Что записал сборщик ошибок", Icons.warning, { open(Route.REPORT) })
+        Line()
+        Line("О программе и обновления", "Версия ${s.version}", Icons.help, { open(Route.ABOUT) })
     }
 }
 
@@ -354,6 +383,67 @@ private fun ColumnScope.SettingsScreen(s: UiState, a: Actions, open: (Route) -> 
 private fun Header(title: String, back: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
     IconButton(Icons.back, "Назад", onClick = back)
     Label(title, T.screen)
+}
+
+// ---------------------------------------------------------------- о программе
+@Composable
+private fun ColumnScope.About(s: UiState, a: Actions, open: (Route) -> Unit, back: () -> Unit) {
+    LaunchedEffect(Unit) { a.checkUpdate() }
+    Header("О программе", back)
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Image(painterResource(R.drawable.logo), null, Modifier.size(72.dp))
+        Column {
+            Label("SimpleZapret", T.title)
+            Label("Версия ${s.version}", T.body.copy(color = C.second))
+        }
+    }
+    UpdateCard(s.update, a)
+    Label("Открывает Discord, YouTube и другие сайты, которые провайдер блокирует или замедляет.")
+    Label("Это не VPN-сервис: трафик идёт к сайтам напрямую, без чужих серверов. Значок ключа вверху экрана " +
+        "появляется, потому что приложение пропускает соединения через себя прямо на устройстве.", T.body.copy(color = C.second))
+    Label("Провайдер узнаёт сайт по имени в начале соединения. Приложение меняет это начало так, что имя не видно, " +
+        "а сайт всё понимает. Какой способ сработает в вашей сети, выясняет автотест.", T.body.copy(color = C.second))
+    Card {
+        Line("Страница на GitHub", "Исходный код и все версии", Icons.log, a::openRepo)
+        Line()
+        Line("Сообщить об ошибке", null, Icons.warning, { open(Route.REPORT) })
+    }
+    Label("Внутри работают ByeDPI и hev-socks5-tunnel. Часть стратегий из ByeByeDPI.", T.small)
+}
+
+@Composable
+private fun UpdateCard(u: Update, a: Actions) = Card {
+    Column(Modifier.fillMaxWidth().padding(16.dp), Arrangement.spacedBy(12.dp)) {
+        when (u) {
+            Update.None, Update.Checking -> Label("Проверяю обновления", T.body.copy(color = C.second))
+            Update.Latest -> Label("У вас последняя версия", T.body.copy(color = C.ok))
+            is Update.Found -> {
+                Label("Вышла версия ${u.release.version}", T.title)
+                if (u.release.notes.isNotEmpty()) Label(u.release.notes, T.small)
+                Button("Обновить", true, Modifier.fillMaxWidth(), a::installUpdate)
+            }
+            is Update.Loading -> {
+                Label("Скачиваю, ${(u.part * 100).toInt()}%")
+                ProgressLine(u.part)
+            }
+            Update.Installing -> Label("Подтвердите установку в окне Android", T.body.copy(color = C.second))
+            is Update.Failed -> {
+                Label(u.reason, T.body.copy(color = C.warn))
+                Button("Повторить", modifier = Modifier.fillMaxWidth(), onClick = a::checkUpdate)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Report(s: UiState, a: Actions, back: () -> Unit) {
+    LaunchedEffect(Unit) { a.loadReport() }
+    Header("Отчёт об ошибке", back)
+    Label("Отчёт хранится на устройстве и сам никуда не уходит. Кнопка скопирует его и откроет страницу GitHub: " +
+        "вставьте текст и опишите, что случилось. Обращения там видны всем.", T.body.copy(color = C.second))
+    Button("Скопировать и открыть GitHub", true, Modifier.fillMaxWidth(), a::sendReport)
+    Button("Отправить другим способом", modifier = Modifier.fillMaxWidth(), onClick = a::shareReport)
+    Card { Label(s.report.ifEmpty { "Собираю отчёт" }, T.small, Modifier.padding(16.dp)) }
 }
 
 @Composable
