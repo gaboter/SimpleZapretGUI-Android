@@ -34,6 +34,7 @@ import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.data.Updates
 import io.github.gaboter.simplezapret.engine.Bypass
 import io.github.gaboter.simplezapret.engine.BypassState
+import io.github.gaboter.simplezapret.engine.resumeAfterUpdate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -55,6 +56,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
+        // пока идёт установка, отметку трогать рано: приложение ещё старое
+        if (app.updates.state.value == Update.None) resumeAfterUpdate(app)
         setContent {
             val bypass by Bypass.state.collectAsStateWithLifecycle()
             val settings by app.settings.flow.collectAsStateWithLifecycle()
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
             val crashed by app.reports.crashed.collectAsStateWithLifecycle()
             val reportText by report.collectAsState()
             var uptime by remember { mutableLongStateOf(0L) }
+            var traffic by remember { mutableLongStateOf(app.traffic.month()) }
             var network by remember { mutableStateOf(Bypass.network(this)) }
 
             LaunchedEffect(bypass) {
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
                 while (true) {
                     (bypass as? BypassState.On)?.let { uptime = (SystemClock.elapsedRealtime() - it.since) / 1000 }
                     network = Bypass.network(this@MainActivity)
+                    traffic = app.traffic.month()
                     delay(1000)
                 }
             }
@@ -84,7 +89,7 @@ class MainActivity : ComponentActivity() {
             }
             AppScreen(
                 UiState(bypass, uptime, settings, network, health, test, detections, appList, journal,
-                    BuildConfig.VERSION_NAME, found, crashed, reportText),
+                    BuildConfig.VERSION_NAME, found, crashed, reportText, traffic),
                 actions,
             )
         }

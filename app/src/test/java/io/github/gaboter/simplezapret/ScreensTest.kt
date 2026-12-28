@@ -40,7 +40,7 @@ class ScreensTest {
         mapOf("youtube" to TestReport.Pick("d1", "d1-mid"), "discord" to TestReport.Pick("d1-mid"), "my" to TestReport.Pick("d1")))
     private val state = UiState(
         BypassState.On(0), 5048, Settings(mySites = listOf("example.com", "signal.org"), reports = mapOf(Network.WIFI to report)),
-        health = mapOf("discord" to true, "youtube" to true),
+        health = mapOf("discord" to true, "youtube" to true), traffic = 12_480_000_000,
         detections = listOf(
             Detection("discord.com", Kind.SNI, withBypass = true),
             Detection("youtube.com", Kind.SLOW, listOf("Скорость 14 КБ/с при 2100 КБ/с у контрольного сайта."), true),

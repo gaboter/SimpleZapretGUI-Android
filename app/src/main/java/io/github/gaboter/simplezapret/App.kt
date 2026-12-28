@@ -5,6 +5,7 @@ import io.github.gaboter.simplezapret.core.Resolver
 import io.github.gaboter.simplezapret.data.Journal
 import io.github.gaboter.simplezapret.data.Reports
 import io.github.gaboter.simplezapret.data.SettingsStore
+import io.github.gaboter.simplezapret.data.Traffic
 import io.github.gaboter.simplezapret.data.Updates
 import io.github.gaboter.simplezapret.engine.Checks
 import java.io.File
@@ -17,6 +18,7 @@ class App : Application() {
     val settings by lazy { SettingsStore(File(filesDir, "settings.json")) }
     val resolver by lazy { Resolver() }
     val updates by lazy { Updates(this, BuildConfig.VERSION_NAME) }
+    val traffic by lazy { Traffic(File(filesDir, "traffic.txt")) }
     val reports by lazy { Reports(this) { settings.value } }
 
     override fun onCreate() {

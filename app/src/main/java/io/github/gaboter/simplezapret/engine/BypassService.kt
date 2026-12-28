@@ -13,6 +13,7 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -22,8 +23,13 @@ import io.github.gaboter.simplezapret.R
 import io.github.gaboter.simplezapret.core.Routes
 import io.github.gaboter.simplezapret.data.Journal
 import io.github.gaboter.simplezapret.data.Network
+import io.github.gaboter.simplezapret.data.Traffic
 import io.github.gaboter.simplezapret.ui.MainActivity
 import java.io.File
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import android.net.Network as AndroidNetwork
 
@@ -36,6 +42,9 @@ class BypassService : VpnService() {
     private var dns: DnsForwarder? = null
     private var proxy: ProxyProcess? = null
     private var port = 0
+    private var countedSent = 0L
+    private var countedReceived = 0L
+    private var counter: Job? = null
     private var network = Network.WIFI
     private val restarts = ArrayDeque<Long>()
     private var callback: ConnectivityManager.NetworkCallback? = null
@@ -76,6 +85,7 @@ class BypassService : VpnService() {
             startProxy()
             openTunnel()
             watchNetwork()
+            countTraffic()
             Bypass.mutable.value = BypassState.On(SystemClock.elapsedRealtime())
             Journal.add("Обход включён, ${network.title}, стратегия: ${app.settings.value.strategyTitle}")
         } catch (e: Exception) {
@@ -145,12 +155,47 @@ class BypassService : VpnService() {
                 // приложение удалили
             }
         }
-        if (tunnel.TProxyIsRunning()) tunnel.TProxyStopService()
+        stopTunnel()
         val fresh = builder.establish() ?: throw IllegalStateException("Нет разрешения на VPN")
         tun?.close()
         tun = fresh
         val config = File(filesDir, "tunnel.yml").apply { writeText(tunnelConfig(port)) }
         check(tunnel.TProxyStartService(config.path, fresh.fd)) { "Туннель не запустился" }
+    }
+
+    /** Счётчик туннеля обнуляется при каждом запуске, поэтому перед остановкой забираем остаток. */
+    private fun stopTunnel() {
+        if (!tunnel.TProxyIsRunning()) return
+        count()
+        tunnel.TProxyStopService()
+        countedSent = 0
+        countedReceived = 0
+    }
+
+    private fun count() {
+        if (tun == null || !tunnel.TProxyIsRunning()) return
+        val stats = tunnel.TProxyGetStats()
+        val sent = stats[1]
+        val received = stats[3]
+        val wide = Process.is64Bit()
+        app.traffic.add(Traffic.growth(countedSent, sent, wide) + Traffic.growth(countedReceived, received, wide))
+        countedSent = sent
+        countedReceived = received
+    }
+
+    private fun countTraffic() {
+        counter = app.scope.launch {
+            var ticks = 0
+            while (isActive) {
+                delay(3000)
+                if (worker.isShutdown) break
+                val save = ++ticks % 20 == 0
+                worker.execute {
+                    count()
+                    if (save) app.traffic.save()
+                }
+            }
+        }
     }
 
     private fun watchNetwork() {
@@ -190,7 +235,12 @@ class BypassService : VpnService() {
     private fun release() {
         callback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         callback = null
-        if (tun != null && tunnel.TProxyIsRunning()) tunnel.TProxyStopService()
+        counter?.cancel()
+        counter = null
+        if (tun != null) {
+            stopTunnel()
+            app.traffic.save()
+        }
         tun?.close()
         tun = null
         proxy?.stop()

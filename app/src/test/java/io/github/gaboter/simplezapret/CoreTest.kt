@@ -1,6 +1,7 @@
 package io.github.gaboter.simplezapret
 
 import io.github.gaboter.simplezapret.core.*
+import io.github.gaboter.simplezapret.data.Traffic
 import io.github.gaboter.simplezapret.data.Updates
 import java.net.InetAddress
 import java.net.SocketTimeoutException
@@ -188,6 +189,31 @@ class CoreTest {
         assertEquals("CANCELLED", of(3, null))
         assertEquals("MISMATCH", of(5, "INSTALL_FAILED_UPDATE_INCOMPATIBLE"))
         assertEquals("OTHER", of(1, null))
+    }
+
+    @Test fun `трафик копится, переживает перезапуск и обнуляется в новом месяце`() {
+        val file = java.io.File.createTempFile("traffic", ".txt").apply { delete() }
+        var now = java.time.YearMonth.of(2026, 12)
+        val first = Traffic(file) { now }
+        first.add(1_500_000_000)
+        first.add(240_000_000)
+        first.save()
+        val second = Traffic(file) { now }
+        assertEquals(1_740_000_000, second.month())
+        now = java.time.YearMonth.of(2027, 1)
+        assertEquals(0, second.month())
+        second.save()
+        assertEquals(0, Traffic(file) { now }.month())
+        file.writeText("мусор")
+        assertEquals(0, Traffic(file) { now }.month())
+        file.delete()
+    }
+
+    @Test fun `счётчик 32-битной сборки переходит через 4 ГБ`() {
+        assertEquals(30, Traffic.growth(70, 100, true))
+        assertEquals(15, Traffic.growth((1L shl 32) - 5, 10, false))
+        assertEquals("1,74 ГБ", Traffic.gigabytes(1_740_000_000))
+        assertEquals("декабрь", Traffic.monthName(java.time.YearMonth.of(2026, 12)))
     }
 
     @Test fun `версии сравниваются по числам`() {

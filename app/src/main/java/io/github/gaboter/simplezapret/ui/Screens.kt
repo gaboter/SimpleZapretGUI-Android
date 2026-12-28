@@ -57,6 +57,7 @@ import io.github.gaboter.simplezapret.core.Recipes
 import io.github.gaboter.simplezapret.core.Score
 import io.github.gaboter.simplezapret.core.Services
 import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.data.Traffic
 import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.engine.BypassState
 import java.text.SimpleDateFormat
@@ -171,6 +172,10 @@ private fun Home(s: UiState, a: Actions, open: (Route) -> Unit) = BoxWithConstra
         Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
     ) {
         if (s.crashed) CrashCard(a, open)
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            Label(Traffic.gigabytes(s.traffic), T.screen)
+            Label("Трафик за ${Traffic.monthName()}", T.body.copy(color = C.second, textAlign = TextAlign.Center))
+        }
         PowerSwitch(
             when (s.bypass) {
                 is BypassState.On -> Knob.ON
