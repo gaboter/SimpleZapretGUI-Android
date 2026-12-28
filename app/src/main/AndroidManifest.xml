@@ -44,6 +44,14 @@
             </intent-filter>
         </activity>
 
+        <!-- ярлык «включить обход и открыть программу» -->
+        <activity
+            android:name=".ui.OpenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Invisible" />
+
         <service
             android:name=".engine.BypassService"
             android:exported="false"

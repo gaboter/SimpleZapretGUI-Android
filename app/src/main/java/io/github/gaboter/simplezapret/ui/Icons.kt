@@ -41,6 +41,7 @@ object Icons {
     val download = icon("M12 4v11M7 10l5 5l5 -5M5 20h14")
     val help = icon("M9 9.2a3 3 0 1 1 4.4 2.7c-.9 .5 -1.4 1.1 -1.4 2.1" + circle(12.0, 17.0, .4) + circle(12.0, 12.0, 9.0))
     val warning = icon("M12 4L21 19.5H3zM12 10v4" + circle(12.0, 16.8, .3))
+    val open = icon("M13 4h7v7M20 4l-9 9M17 14v4a2 2 0 0 1 -2 2H6a2 2 0 0 1 -2 -2V9a2 2 0 0 1 2 -2h4")
     val phone = icon("M8.5 2.5h7a2 2 0 0 1 2 2v15a2 2 0 0 1 -2 2h-7a2 2 0 0 1 -2 -2v-15a2 2 0 0 1 2 -2zM11 18.5h2")
 
     // глифы клавиши, макет 40×40

@@ -6,8 +6,11 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import io.github.gaboter.simplezapret.data.Network
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 
 sealed interface BypassState {
     data object Off : BypassState
@@ -16,6 +19,10 @@ sealed interface BypassState {
     data class On(val since: Long) : BypassState
     data class Failed(val reason: String) : BypassState
 }
+
+/** Ждёт, чем закончится включение. before — состояние до него: старая ошибка ответом не считается. */
+suspend fun Flow<BypassState>.settled(before: BypassState): BypassState =
+    dropWhile { it == before }.first { it is BypassState.On || it is BypassState.Failed }
 
 /** Включение и выключение обхода из любого места приложения. */
 object Bypass {

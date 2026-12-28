@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -127,6 +128,12 @@ class MainActivity : ComponentActivity() {
                         .map { AppInfo(it.packageName, it.loadLabel(packageManager).toString()) }
                         .sortedBy { it.name.lowercase() }
                 }
+            }
+        }
+
+        override fun pinShortcut(app: AppInfo) {
+            if (!OpenActivity.pin(this@MainActivity, app)) {
+                Toast.makeText(this@MainActivity, "Рабочий стол не разрешает добавлять ярлыки", Toast.LENGTH_LONG).show()
             }
         }
 

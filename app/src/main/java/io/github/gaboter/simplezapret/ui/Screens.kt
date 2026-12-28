@@ -143,6 +143,7 @@ private fun TopTab(t: Tab, on: Boolean, onClick: () -> Unit) = Row(
 @Composable
 private fun Section(route: Route, s: UiState, a: Actions, pad: Int, open: (Route) -> Unit, back: () -> Unit) {
     if (route == Route.APPS) return Apps(s, a, pad, back)
+    if (route == Route.SHORTCUT) return Shortcut(s, a, pad, back)
     key(route) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad.dp).widthIn(max = 820.dp),
@@ -360,6 +361,8 @@ private fun ColumnScope.SettingsScreen(s: UiState, a: Actions, open: (Route) -> 
         Line()
         Line("Приложения", if (set.excludedApps.isEmpty()) "Все" else "Мимо обхода: ${set.excludedApps.size}", Icons.phone, { open(Route.APPS) })
         Line()
+        Line("Ярлык с обходом", "Включает обход и сразу открывает программу", Icons.open, { open(Route.SHORTCUT) })
+        Line()
         Line("Стратегия", set.strategyTitle, Icons.shield, { open(Route.STRATEGY) })
     }
     Card {
@@ -535,19 +538,31 @@ private fun ColumnScope.Sites(s: UiState, a: Actions, back: () -> Unit) {
 }
 
 @Composable
-private fun Apps(s: UiState, a: Actions, pad: Int, back: () -> Unit) {
+private fun Apps(s: UiState, a: Actions, pad: Int, back: () -> Unit) =
+    AppList("Приложения", "Выключите те, которым обход мешает, например банки. Они пойдут напрямую.", s.apps, a, pad, back) { app ->
+        ToggleLine(app.name, null, app.id !in s.settings.excludedApps) { on ->
+            a.settings { it.copy(excludedApps = if (on) it.excludedApps - app.id else it.excludedApps + app.id) }
+        }
+    }
+
+// программам мимо обхода ярлык ничего не даст
+@Composable
+private fun Shortcut(s: UiState, a: Actions, pad: Int, back: () -> Unit) =
+    AppList("Ярлык с обходом", "Выберите программу. На рабочем столе появится второй значок: он включит обход и откроет её.",
+        s.apps.filter { it.id !in s.settings.excludedApps }, a, pad, back) { app -> Line(app.name, onClick = { a.pinShortcut(app) }) }
+
+@Composable
+private fun AppList(title: String, text: String, apps: List<AppInfo>, a: Actions, pad: Int, back: () -> Unit, line: @Composable (AppInfo) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { a.loadApps() }
     Column(Modifier.fillMaxSize().padding(pad.dp).widthIn(max = 820.dp), Arrangement.spacedBy(16.dp)) {
-        Header("Приложения", back)
-        Label("Выключите те, которым обход мешает, например банки. Они пойдут напрямую.", T.body.copy(color = C.second))
+        Header(title, back)
+        Label(text, T.body.copy(color = C.second))
         Field(query, "Найти", { query = it })
-        if (s.apps.isEmpty()) Label("Загружаю список", T.body.copy(color = C.second))
+        if (apps.isEmpty()) Label("Загружаю список", T.body.copy(color = C.second))
         LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(D.card)).background(C.card)) {
-            items(s.apps.filter { query.isBlank() || it.name.contains(query.trim(), true) }, key = { it.id }) { app ->
-                ToggleLine(app.name, null, app.id !in s.settings.excludedApps) { on ->
-                    a.settings { it.copy(excludedApps = if (on) it.excludedApps - app.id else it.excludedApps + app.id) }
-                }
+            items(apps.filter { query.isBlank() || it.name.contains(query.trim(), true) }, key = { it.id }) { app ->
+                line(app)
                 Line()
             }
         }

@@ -7,7 +7,7 @@ import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.engine.BypassState
 import io.github.gaboter.simplezapret.engine.TestRun
 
-enum class Route { HOME, TEST, DETECTOR, SETTINGS, STRATEGY, SITES, APPS, CUSTOM, JOURNAL, ABOUT, REPORT }
+enum class Route { HOME, TEST, DETECTOR, SETTINGS, STRATEGY, SITES, APPS, SHORTCUT, CUSTOM, JOURNAL, ABOUT, REPORT }
 
 data class AppInfo(val id: String, val name: String)
 
@@ -41,6 +41,7 @@ open class Actions {
     /** Новые настройки. Если обход работает, они сразу применяются. */
     open fun settings(change: (Settings) -> Settings) {}
     open fun loadApps() {}
+    open fun pinShortcut(app: AppInfo) {}
     open fun copyJournal() {}
     open fun checkUpdate() {}
     open fun installUpdate() {}

@@ -79,6 +79,16 @@ class ScreensTest {
     @Test @Config(qualifiers = SMALL) fun settingsSmall() = shot("small-settings", start = Route.SETTINGS)
     @Test fun sites() = shot("phone-sites", start = Route.SITES)
     @Test fun apps() = shot("phone-apps", start = Route.APPS)
+    @Test fun shortcut() = shot("phone-shortcut", start = Route.SHORTCUT)
+
+    @Test fun shortcutPinsChosenApp() {
+        var chosen = ""
+        rule.setContent { AppScreen(state, object : Actions() { override fun pinShortcut(app: AppInfo) { chosen = app.name } }, Route.SETTINGS) }
+        rule.onNodeWithText("Ярлык с обходом").performClick()
+        rule.onNodeWithText("Браузер").performClick()
+        assertEquals("Браузер", chosen)
+    }
+
     @Test fun strategy() = shot("phone-strategy", start = Route.STRATEGY)
     @Test fun custom() = shot("phone-custom", start = Route.CUSTOM)
     @Test @Config(qualifiers = TABLET) fun tabletTest() = shot("tablet-test")

@@ -2,6 +2,9 @@ package io.github.gaboter.simplezapret
 
 import io.github.gaboter.simplezapret.core.*
 import io.github.gaboter.simplezapret.data.Traffic
+import io.github.gaboter.simplezapret.engine.BypassState
+import io.github.gaboter.simplezapret.engine.settled
+import kotlinx.coroutines.flow.flowOf
 import io.github.gaboter.simplezapret.data.Updates
 import java.net.InetAddress
 import java.net.SocketTimeoutException
@@ -214,6 +217,12 @@ class CoreTest {
         assertEquals(15, Traffic.growth((1L shl 32) - 5, 10, false))
         assertEquals("1,74 ГБ", Traffic.gigabytes(1_740_000_000))
         assertEquals("декабрь", Traffic.monthName(java.time.YearMonth.of(2026, 12)))
+    }
+
+    @Test fun `ярлык ждёт включения и не принимает старую ошибку за новую`() = kotlinx.coroutines.runBlocking {
+        val old = BypassState.Failed("старая")
+        assertEquals(BypassState.On(5), flowOf(old, BypassState.Busy, BypassState.On(5)).settled(old))
+        assertEquals(old, flowOf(BypassState.Off, BypassState.Busy, old).settled(BypassState.Off))
     }
 
     @Test fun `версии сравниваются по числам`() {
