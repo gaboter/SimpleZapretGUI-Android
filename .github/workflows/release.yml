@@ -1,0 +1,53 @@
+name: release
+
+# Выпуск версии: Actions → release → Run workflow → номер, например 1.0.1.
+# Если сборка упадёт, ни тега, ни релиза не будет.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Номер новой версии, например 1.0.1"
+        required: true
+      notes:
+        description: "Что нового"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      INPUT_VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Check version
+        run: |
+          v="${INPUT_VERSION#v}"
+          [[ "$v" =~ ^[0-9]+\.[0-9]{1,2}\.[0-9]{1,2}$ ]] || { echo "Версия должна быть вида 1.2.3"; exit 1; }
+          [ -z "$(git tag --list "v$v")" ] || { echo "Версия v$v уже выпущена"; exit 1; }
+          echo "VERSION=$v" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "ndk;28.2.13676358" > /dev/null
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "Нет ключа подписи"; exit 1; }
+          base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=simplezapret\nkeyPassword=%s\n' "$RUNNER_TEMP/release.jks" "$PASSWORD" "$PASSWORD" > signing.properties
+      - run: ./gradlew testDebugUnitTest assembleRelease -PappVersion="$VERSION"
+      - name: Publish
+        run: |
+          mkdir out && cp app/build/outputs/apk/release/app-release.apk "out/SimpleZapret-$VERSION.apk"
+          gh release create "v$VERSION" "out/SimpleZapret-$VERSION.apk" --target "$GITHUB_SHA" --title "SimpleZapret $VERSION" --notes "$NOTES"

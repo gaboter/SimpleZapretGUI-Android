@@ -1,0 +1,467 @@
+package io.github.gaboter.simplezapret.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.gaboter.simplezapret.core.CommandLine
+import io.github.gaboter.simplezapret.core.Detection
+import io.github.gaboter.simplezapret.core.Hosts
+import io.github.gaboter.simplezapret.core.Kind
+import io.github.gaboter.simplezapret.core.Recipes
+import io.github.gaboter.simplezapret.core.Score
+import io.github.gaboter.simplezapret.core.Services
+import io.github.gaboter.simplezapret.data.Settings
+import io.github.gaboter.simplezapret.engine.BypassState
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+
+private data class Tab(val route: Route, val title: String, val icon: ImageVector)
+
+private val tabs = listOf(
+    Tab(Route.HOME, "Обход", Icons.power), Tab(Route.TEST, "Автотест", Icons.gauge),
+    Tab(Route.DETECTOR, "Детектор", Icons.search), Tab(Route.SETTINGS, "Настройки", Icons.sliders),
+)
+
+/** Раздел, к которому относится вложенный экран. */
+private fun Route.tab() = when (this) {
+    Route.HOME, Route.TEST, Route.DETECTOR, Route.SETTINGS -> this
+    else -> Route.SETTINGS
+}
+
+@Composable
+fun AppScreen(s: UiState, a: Actions, start: Route = Route.HOME) {
+    var route by rememberSaveable { mutableStateOf(start) }
+    // откуда открыли выбор стратегии: с главной или из настроек
+    var origin by rememberSaveable { mutableStateOf(Route.SETTINGS) }
+    val open: (Route) -> Unit = { origin = route.tab(); route = it }
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.screen)) {
+        val wide = maxWidth >= 840.dp
+        val back = { route = if (route.tab() != route) origin else Route.HOME }
+        BackHandler(route != Route.HOME, back)
+        if (wide) {
+            val shown = if (route == Route.HOME) Route.TEST else route
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.width(400.dp).fillMaxHeight().background(C.panel)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.Start))) {
+                    Home(s, a) { open(Route.STRATEGY) }
+                }
+                Column(Modifier.weight(1f)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Vertical + WindowInsetsSides.End))) {
+                    Row(Modifier.padding(24.dp, 16.dp, 24.dp, 0.dp), Arrangement.spacedBy(8.dp)) {
+                        tabs.drop(1).forEach { t -> TopTab(t, t.route == shown.tab()) { route = t.route } }
+                    }
+                    Section(shown, s, a, 24, open, back)
+                }
+            }
+        } else {
+            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
+                Box(Modifier.weight(1f)) {
+                    if (route == Route.HOME) Home(s, a) { open(Route.STRATEGY) } else Section(route, s, a, 16, open, back)
+                }
+                Row(Modifier.fillMaxWidth().background(C.panel).navigationBarsPadding()) {
+                    tabs.forEach { t -> BottomTab(t, t.route == route.tab(), Modifier.weight(1f)) { route = t.route } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomTab(t: Tab, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Column(
+    modifier.selectable(on, role = Role.Tab, onClick = onClick).heightIn(min = 72.dp),
+    Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+) {
+    Icon(t.icon, if (on) C.accent else C.second)
+    Label(t.title, T.small.copy(color = if (on) C.text else C.second, fontWeight = if (on) FontWeight.Medium else null), maxLines = 1)
+}
+
+@Composable
+private fun TopTab(t: Tab, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.clip(RoundedCornerShape(D.field)).background(if (on) C.accentBack else Color.Transparent)
+        .selectable(on, role = Role.Tab, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp),
+    Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+) {
+    Icon(t.icon, if (on) C.accent else C.second, 20.dp)
+    Label(t.title, T.body.copy(color = if (on) C.text else C.second, fontWeight = if (on) FontWeight.Medium else null), maxLines = 1)
+}
+
+@Composable
+private fun Section(route: Route, s: UiState, a: Actions, pad: Int, open: (Route) -> Unit, back: () -> Unit) {
+    if (route == Route.APPS) return Apps(s, a, pad, back)
+    key(route) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad.dp).widthIn(max = 820.dp),
+            Arrangement.spacedBy(16.dp),
+        ) {
+            when (route) {
+                Route.TEST -> Test(s, a)
+                Route.DETECTOR -> DetectorScreen(s, a)
+                Route.SETTINGS -> SettingsScreen(s, a, open)
+                Route.STRATEGY -> Strategy(s, a, open, back)
+                Route.SITES -> Sites(s, a, back)
+                Route.CUSTOM -> Custom(s, a, back)
+                Route.JOURNAL -> JournalScreen(s, a, back)
+                else -> Unit
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- главная
+@Composable
+private fun Home(s: UiState, a: Actions, openStrategy: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).padding(24.dp),
+        Arrangement.spacedBy(24.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+    ) {
+        PowerSwitch(
+            when (s.bypass) {
+                is BypassState.On -> Knob.ON
+                BypassState.Busy -> Knob.BUSY
+                else -> Knob.OFF
+            },
+            onClick = a::toggle,
+        )
+        Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
+            val center = T.body.copy(color = C.second, textAlign = TextAlign.Center)
+            when (val b = s.bypass) {
+                is BypassState.On -> { Label("Обход работает", T.screen); Label(uptime(s.uptime), center) }
+                BypassState.Busy -> { Label("Подключаю", T.screen); Label("Обычно это пара секунд", center) }
+                BypassState.Off -> { Label("Отключено", T.screen); Label("Нажмите, чтобы включить", center) }
+                is BypassState.Failed -> { Label("Не включилось", T.screen); Label(b.reason, center.copy(color = C.error)) }
+            }
+        }
+        Row(
+            Modifier.widthIn(max = 312.dp).fillMaxWidth().clip(RoundedCornerShape(D.field)).background(C.card)
+                .clickable(role = Role.Button, onClick = openStrategy).heightIn(min = 56.dp).padding(16.dp, 8.dp),
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Label("Стратегия", T.small)
+                Label(s.settings.strategyTitle)
+            }
+            Icon(Icons.chevron)
+        }
+        if (s.health.isNotEmpty()) FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally), itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            for (service in listOf(Services.discord, Services.youtube)) if (service.id in s.health) {
+                val ok = s.health[service.id]
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Dot(when (ok) { true -> C.ok; false -> C.error; null -> C.quiet })
+                    Label(service.title + when (ok) { true -> ""; false -> " не открывается"; null -> "…" }, T.body.copy(color = C.second))
+                }
+            }
+            IconButton(Icons.refresh, "Проверить доступность", onClick = a::checkHealth)
+        }
+    }
+}
+
+private fun uptime(sec: Long): String {
+    val h = sec / 3600
+    return if (h > 0) "%d:%02d:%02d".format(h, sec / 60 % 60, sec % 60) else "%d:%02d".format(sec / 60, sec % 60)
+}
+
+// ---------------------------------------------------------------- автотест
+@Composable
+private fun ColumnScope.Test(s: UiState, a: Actions) {
+    val run = s.test
+    val report = s.settings.reports[s.network]
+    Label("Автотест", T.screen)
+    val p = run.progress
+    val note = when {
+        run.running && p == null -> "Узнаю адреса сайтов"
+        run.running && p != null -> (if (p.final) "Перепроверяю лучшие" else "Проверяю") + ", ${p.done} из ${p.total}"
+        run.error != null -> run.error
+        report != null -> "Сеть: ${s.network.title}. Стратегия подобрана ${time(report.time)}, лучшие проверены по пять раз."
+        else -> "Сеть: ${s.network.title}. Проверю ${Recipes.ALL.size} стратегий и выберу лучшую для каждого сервиса. " +
+            "Займёт пару минут, обход можно не отключать."
+    }
+    Label(note, T.body.copy(color = if (run.error != null) C.error else C.second))
+    if (run.running) ProgressLine(p?.let { it.done.toFloat() / it.total } ?: 0f)
+    Button(if (run.running) "Остановить" else if (report == null) "Начать" else "Проверить заново", !run.running,
+        Modifier.fillMaxWidth()) { if (run.running) a.stopTest() else a.startTest() }
+
+    val scores = if (run.running) run.scores else report?.scores ?: run.scores
+    if (scores.isEmpty()) return
+    val services = Services.enabled(s.settings.disabledServices, s.settings.mySites)
+    if (!run.running && report != null) {
+        Label("Для сервисов", T.title)
+        Card {
+            services.forEachIndexed { i, service ->
+                if (i > 0) Line()
+                val pick = report.picks[service.id]
+                val main = Recipes.byId(pick?.main)
+                Line(service.title, main?.title ?: "Ни одна стратегия не помогла") {
+                    Percent(pick?.let { report.scores[it.main]?.get(service.id) } ?: Score())
+                }
+            }
+        }
+    }
+    Label("Все стратегии", T.title)
+    Card {
+        (Recipes.ALL + Recipes.NONE).mapNotNull { r -> scores[r.id]?.let { r to it } }
+            .sortedByDescending { (_, m) -> m.values.fold(Score()) { x, y -> x + y }.rate }
+            .forEachIndexed { i, (r, m) ->
+                if (i > 0) Line()
+                Line(r.title, services.mapNotNull { sv -> m[sv.id]?.let { "${sv.title} ${it.ok} из ${it.total}" } }.joinToString()) {
+                    Percent(m.values.fold(Score()) { x, y -> x + y })
+                }
+            }
+    }
+}
+
+@Composable
+private fun Percent(score: Score) = Label(
+    "${(score.rate * 100).toInt()}%",
+    T.title.copy(color = when { score.rate >= .85 -> C.ok; score.rate >= .35 -> C.warn; else -> C.error }),
+)
+
+private fun time(ms: Long): String {
+    val then = Calendar.getInstance().apply { timeInMillis = ms }
+    val now = Calendar.getInstance()
+    val today = then[Calendar.YEAR] == now[Calendar.YEAR] && then[Calendar.DAY_OF_YEAR] == now[Calendar.DAY_OF_YEAR]
+    val ru = Locale.forLanguageTag("ru")
+    return if (today) "сегодня в " + SimpleDateFormat("HH:mm", ru).format(Date(ms))
+    else SimpleDateFormat("d MMMM", ru).format(Date(ms))
+}
+
+// ---------------------------------------------------------------- детектор
+@Composable
+private fun ColumnScope.DetectorScreen(s: UiState, a: Actions) {
+    var text by rememberSaveable { mutableStateOf("discord.com youtube.com") }
+    val empty = Hosts.parse(text).isEmpty()
+    Label("Детектор блокировок", T.screen)
+    Label("Покажет, как провайдер ограничивает сайт и поможет ли обход.", T.body.copy(color = C.second))
+    Field(text, "Адреса сайтов через пробел", { text = it }, singleLine = false)
+    if (empty && text.isNotBlank()) Label("Не похоже на адрес. Например: discord.com", T.small.copy(color = C.warn))
+    Button("Проверить", true, Modifier.fillMaxWidth()) { if (!empty) a.detect(text) }
+    for (d in s.detections) DetectionCard(d, s.settings, a)
+}
+
+@Composable
+private fun DetectionCard(d: Detection, settings: Settings, a: Actions) = Card {
+    Column(Modifier.padding(16.dp, 14.dp), Arrangement.spacedBy(4.dp)) {
+        Label(d.host, T.title)
+        val kind = d.kind
+        if (kind == null) {
+            Label("Проверяю", T.body.copy(color = C.second))
+            return@Column
+        }
+        Label(kind.title, T.body.copy(color = when (kind) {
+            Kind.NONE, Kind.IP_OK -> C.ok
+            Kind.IP -> C.error
+            Kind.DNS, Kind.DNS_FAIL, Kind.TLS, Kind.UNKNOWN -> C.warn
+            else -> C.accent
+        }))
+        Label((d.notes + kind.detail).joinToString(" "), T.small)
+        if (kind.bypass) Label(
+            when (d.withBypass) {
+                null -> "Проверяю с обходом"
+                true -> "С обходом сайт открывается."
+                false -> "С обходом пока не открывается. Запустите автотест."
+            },
+            T.small.copy(color = when (d.withBypass) { null -> C.second; true -> C.ok; false -> C.warn }),
+        )
+        val listed = (Services.enabled(emptySet(), settings.mySites)).any { sv -> sv.hosts.any { d.host == it || d.host.endsWith(".$it") } }
+        if (kind.bypass && !listed) {
+            Button("Добавить в мои сайты", modifier = Modifier.padding(top = 8.dp)) {
+                a.settings { it.copy(mySites = (it.mySites + d.host).distinct()) }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- настройки
+@Composable
+private fun ColumnScope.SettingsScreen(s: UiState, a: Actions, open: (Route) -> Unit) {
+    val set = s.settings
+    Label("Настройки", T.screen)
+    Card {
+        val names = Services.enabled(set.disabledServices, set.mySites).joinToString { if (it.id == Services.CUSTOM) "свои: ${set.mySites.size}" else it.title }
+        Line("Сайты для обхода", names.ifEmpty { "Ничего не выбрано" }, Icons.list, { open(Route.SITES) })
+        Line()
+        Line("Приложения", if (set.excludedApps.isEmpty()) "Все" else "Мимо обхода: ${set.excludedApps.size}", Icons.phone, { open(Route.APPS) })
+        Line()
+        Line("Стратегия", set.strategyTitle, Icons.shield, { open(Route.STRATEGY) })
+    }
+    Card {
+        ToggleLine("Обход только для сайтов из списка",
+            if (set.onlyListed) "Остальные сайты идут без изменений" else "Остальные сайты идут через обход, если не открылись",
+            set.onlyListed) { v -> a.settings { it.copy(onlyListed = v) } }
+        Line()
+        ToggleLine("Защищённый DNS", "Помогает, если провайдер скрывает адреса сайтов", set.secureDns) { v ->
+            a.settings { it.copy(secureDns = v) }
+        }
+        Line()
+        ToggleLine("Отключать QUIC", "Видео на YouTube работает стабильнее", set.blockQuic) { v -> a.settings { it.copy(blockQuic = v) } }
+        Line()
+        ToggleLine("Включать после перезагрузки", null, set.autostart) { v -> a.settings { it.copy(autostart = v) } }
+    }
+    Card {
+        Line("Журнал", "Пригодится, если что-то не работает", Icons.log, { open(Route.JOURNAL) })
+        Line()
+        Line("Проверить обновления", s.update ?: "Версия ${s.version}", Icons.download, a::checkUpdate)
+    }
+}
+
+@Composable
+private fun Header(title: String, back: () -> Unit) = Row(verticalAlignment = Alignment.CenterVertically) {
+    IconButton(Icons.back, "Назад", onClick = back)
+    Label(title, T.screen)
+}
+
+@Composable
+private fun ColumnScope.Strategy(s: UiState, a: Actions, open: (Route) -> Unit, back: () -> Unit) {
+    val now = s.settings.strategy
+    Header("Стратегия", back)
+    val mark: @Composable (Boolean) -> Unit = { if (it) Icon(Icons.check, C.accent, label = "Выбрана") }
+    fun pick(id: String) { a.settings { it.copy(strategy = id) }; back() }
+    Card {
+        Line("Подобранная автотестом", "Своя для каждого сервиса и каждой сети", onClick = { pick(Settings.AUTO) }) { mark(now == Settings.AUTO) }
+        Line()
+        Line("Своя", "Параметры ByeDPI одной строкой", onClick = { open(Route.CUSTOM) }) {
+            if (now == Recipes.CUSTOM_ID) mark(true) else Icon(Icons.chevron)
+        }
+    }
+    Label("Одна на все сервисы", T.title)
+    Card {
+        Recipes.ALL.forEachIndexed { i, r ->
+            if (i > 0) Line()
+            val total = s.settings.reports[s.network]?.total(r.id)?.takeIf { it.total > 0 }
+            Line(r.title, total?.let { "Автотест: ${it.ok} из ${it.total}" }, onClick = { pick(r.id) }) { mark(now == r.id) }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Custom(s: UiState, a: Actions, back: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(s.settings.customArgs) }
+    val bad = CommandLine.forbidden(text)
+    Header("Своя стратегия", back)
+    Label("Параметры ByeDPI, например: -d1 -r1+s. Адрес и порт приложение задаёт само.", T.body.copy(color = C.second))
+    Field(text, "-d1 -r1+s", { text = it }, singleLine = false)
+    if (bad.isNotEmpty()) Label("Уберите ${bad.joinToString()}: этим управляет приложение.", T.small.copy(color = C.warn))
+    Button("Сохранить и использовать", true, Modifier.fillMaxWidth()) {
+        if (bad.isEmpty() && text.isNotBlank()) {
+            a.settings { it.copy(customArgs = text.trim(), strategy = Recipes.CUSTOM_ID) }
+            back()
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Sites(s: UiState, a: Actions, back: () -> Unit) {
+    val set = s.settings
+    Header("Сайты для обхода", back)
+    fun turn(id: String, on: Boolean) = a.settings {
+        it.copy(disabledServices = if (on) it.disabledServices - id else it.disabledServices + id)
+    }
+    Card {
+        listOf(Services.youtube, Services.discord, Services.custom(set.mySites)).forEachIndexed { i, sv ->
+            if (i > 0) Line()
+            ToggleLine(sv.title, "Адресов: ${sv.hosts.size}", sv.id !in set.disabledServices) { turn(sv.id, it) }
+        }
+    }
+    Label("Мои сайты", T.title)
+    var text by rememberSaveable { mutableStateOf("") }
+    var wrong by rememberSaveable { mutableStateOf(false) }
+    val add = {
+        val hosts = Hosts.parse(text).filterNot(Hosts::isIp)
+        wrong = hosts.isEmpty()
+        if (hosts.isNotEmpty()) {
+            a.settings { it.copy(mySites = (it.mySites + hosts).distinct()) }
+            text = ""
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Field(text, "Адрес сайта", { text = it; wrong = false }, Modifier.weight(1f), onDone = add)
+        Button("Добавить", true, onClick = add)
+    }
+    if (wrong) Label("Нужен адрес сайта, например: example.com", T.small.copy(color = C.warn))
+    if (set.mySites.isNotEmpty()) Card {
+        set.mySites.forEachIndexed { i, host ->
+            if (i > 0) Line()
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label(host, modifier = Modifier.weight(1f))
+                IconButton(Icons.close, "Убрать $host") { a.settings { it.copy(mySites = it.mySites - host) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Apps(s: UiState, a: Actions, pad: Int, back: () -> Unit) {
+    var query by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(Unit) { a.loadApps() }
+    Column(Modifier.fillMaxSize().padding(pad.dp).widthIn(max = 820.dp), Arrangement.spacedBy(16.dp)) {
+        Header("Приложения", back)
+        Label("Выключите те, которым обход мешает, например банки. Они пойдут напрямую.", T.body.copy(color = C.second))
+        Field(query, "Найти", { query = it })
+        if (s.apps.isEmpty()) Label("Загружаю список", T.body.copy(color = C.second))
+        LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(D.card)).background(C.card)) {
+            items(s.apps.filter { query.isBlank() || it.name.contains(query.trim(), true) }, key = { it.id }) { app ->
+                ToggleLine(app.name, null, app.id !in s.settings.excludedApps) { on ->
+                    a.settings { it.copy(excludedApps = if (on) it.excludedApps - app.id else it.excludedApps + app.id) }
+                }
+                Line()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.JournalScreen(s: UiState, a: Actions, back: () -> Unit) {
+    Header("Журнал", back)
+    if (s.journal.isEmpty()) {
+        Label("Пока пусто.", T.body.copy(color = C.second))
+        return
+    }
+    Button("Скопировать", modifier = Modifier.fillMaxWidth(), onClick = a::copyJournal)
+    Card { Column(Modifier.padding(16.dp), Arrangement.spacedBy(8.dp)) { s.journal.asReversed().take(200).forEach { Label(it, T.small) } } }
+}
