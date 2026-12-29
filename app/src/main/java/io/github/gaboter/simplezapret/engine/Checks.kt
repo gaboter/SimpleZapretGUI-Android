@@ -2,6 +2,8 @@ package io.github.gaboter.simplezapret.engine
 
 import io.github.gaboter.simplezapret.App
 import io.github.gaboter.simplezapret.core.AutoTest
+import io.github.gaboter.simplezapret.core.Builder
+import io.github.gaboter.simplezapret.core.Meter
 import io.github.gaboter.simplezapret.core.Code
 import io.github.gaboter.simplezapret.core.CommandLine
 import io.github.gaboter.simplezapret.core.Detection
@@ -12,7 +14,13 @@ import io.github.gaboter.simplezapret.core.Progress
 import io.github.gaboter.simplezapret.core.Recipe
 import io.github.gaboter.simplezapret.core.Recipes
 import io.github.gaboter.simplezapret.core.Score
+import io.github.gaboter.simplezapret.core.Service
 import io.github.gaboter.simplezapret.core.Services
+import io.github.gaboter.simplezapret.core.Stage
+import io.github.gaboter.simplezapret.core.Target
+import io.github.gaboter.simplezapret.core.TestReport
+import io.github.gaboter.simplezapret.core.addresses
+import io.github.gaboter.simplezapret.data.Network
 import io.github.gaboter.simplezapret.data.Journal
 import io.github.gaboter.simplezapret.data.Settings
 import java.net.InetAddress
@@ -36,7 +44,16 @@ data class TestRun(
     val progress: Progress? = null,
     val scores: Map<String, Map<String, Score>> = emptyMap(),
     val error: String? = null,
+    /** Остановлен человеком: лучшие из проверенных можно включить. */
+    val stopped: Boolean = false,
+    /** Закончен, итог ещё не закрыли. */
+    val finished: Boolean = false,
+    /** Какие сервисы проверяли. */
+    val services: Set<String> = emptySet(),
 )
+
+/** Проверка одной стратегии: со страницы стратегии или своей строки. */
+data class Trial(val id: String, val running: Boolean, val scores: Map<String, Score> = emptyMap(), val error: String? = null)
 
 /** Все проверки сайтов: автотест, детектор, доступность на главной. Идут мимо туннеля. */
 class Checks(private val app: App) {
@@ -59,30 +76,30 @@ class Checks(private val app: App) {
     val health: StateFlow<Map<String, Boolean?>> = healthState
     private var healthJob: Job? = null
 
-    fun startTest() {
-        if (testJob?.isActive == true) return
-        testState.value = TestRun(running = true)
+    private val versions = if (Probe.hasTls13) listOf(Probe.TLS13, Probe.TLS12) else listOf(Probe.TLS12, Probe.TLS12)
+    private val resolve: suspend (String) -> List<InetAddress> = { withContext(io) { app.resolver.all(it) } }
+    private val check: suspend (Target, InetAddress, Int, String?) -> Code = { t, ip, port, tls ->
+        withContext(io) { quick.https(t.host, ip, port, tls, if (t.heavy) Probe.PAGE else 0) }
+    }
+
+    fun startTest(ids: Set<String>) {
+        if (testJob?.isActive == true || app.builds.busy) return
+        testState.value = TestRun(running = true, services = ids)
         testJob = app.scope.launch {
             val network = Bypass.network(app)
             val s = app.settings.value
             Journal.add("Автотест начат, ${network.title}")
             try {
                 val report = AutoTest(
-                    recipes = Recipes.ALL,
-                    services = Services.enabled(s.disabledServices, s.mySites),
-                    resolve = { withContext(io) { app.resolver.all(it) } },
-                    withProxy = ::withProxy,
-                    check = { t, ip, port, tls ->
-                        withContext(io) { quick.https(t.host, ip, port, tls, if (t.heavy) Probe.PAGE else 0) }
-                    },
-                    versions = if (Probe.hasTls13) listOf(Probe.TLS13, Probe.TLS12) else listOf(Probe.TLS12, Probe.TLS12),
-                ).run { p, scores -> testState.value = TestRun(true, p, scores) }
-                app.settings.update { it.copy(reports = it.reports + (network to report), strategy = Settings.AUTO) }
-                testState.value = TestRun(scores = report.scores)
+                    recipes = Recipes.ALL + s.mine.filter { it.network == network }.map { it.recipe },
+                    services = Services.enabled(s.disabledServices, s.mySites).filter { it.id in ids },
+                    resolve = resolve, withProxy = ::withProxy, check = check, versions = versions,
+                ).run { p, scores -> testState.value = TestRun(true, p, scores, services = ids) }
+                keep(network, report)
+                testState.value = TestRun(scores = report.scores, finished = true, services = ids)
                 Journal.add("Автотест готов: " + report.picks.entries.joinToString { (id, p) -> "$id — ${p.order.joinToString()}" })
-                Bypass.reload(app)
             } catch (e: CancellationException) {
-                testState.value = TestRun()
+                testState.update { TestRun(progress = it.progress, scores = it.scores, stopped = it.scores.isNotEmpty(), services = ids) }
                 Journal.add("Автотест остановлен")
                 throw e
             } catch (e: Exception) {
@@ -94,6 +111,59 @@ class Checks(private val app: App) {
     }
 
     fun stopTest() { testJob?.cancel() }
+
+    /** Человек закрыл итог. */
+    fun closeTest() { if (testJob?.isActive != true) testState.value = TestRun() }
+
+    private fun keep(network: Network, report: TestReport) {
+        // ничего не помогло: прежняя стратегия остаётся
+        app.settings.update {
+            it.copy(reports = it.reports + (network to report.over(it.reports[network])), strategy = if (report.picks.isEmpty()) it.strategy else Settings.AUTO)
+        }
+        if (report.picks.isNotEmpty()) Bypass.reload(app)
+    }
+
+    /** Автотест остановили, но лучшие из проверенных уже лучше, чем ничего. */
+    fun enableBest() {
+        val run = testState.value
+        val s = app.settings.value
+        val services = Services.enabled(s.disabledServices, s.mySites).filter { it.id in run.services }
+        val tested = (listOf(Recipes.NONE) + Recipes.ALL + s.mine.map { it.recipe }).filter { it.id in run.scores }
+        keep(Bypass.network(app), TestReport(System.currentTimeMillis(), run.scores, AutoTest.pick(services, run.scores) { tested }))
+        closeTest()
+    }
+
+    private val trialState = MutableStateFlow<Trial?>(null)
+    val trial: StateFlow<Trial?> = trialState
+    private var trialJob: Job? = null
+
+    /** Два круга одной стратегией по всем включённым сервисам. */
+    fun tryRecipe(r: Recipe) {
+        trialJob?.cancel()
+        trialState.value = Trial(r.id, true)
+        trialJob = app.scope.launch {
+            val network = Bypass.network(app)
+            val s = app.settings.value
+            val services = Services.enabled(s.disabledServices, s.mySites)
+            try {
+                val ips = addresses(services, resolve)
+                val meter = Meter(::withProxy, check, versions)
+                val sum = HashMap<String, Score>()
+                for (turn in 0..1) meter.services(r, services, ips, turn).forEach { (id, x) -> sum.merge(id, x, Score::plus) }
+                if (r.id != Recipes.CUSTOM_ID) app.settings.update { it.checked(network, r.id, sum) }
+                trialState.value = Trial(r.id, false, sum)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                trialState.value = Trial(r.id, false, error = e.message ?: "Не удалось проверить")
+            }
+        }
+    }
+
+    /** Автоподбор с теми же замерами, что и автотест. */
+    fun builder(services: List<Service>, previous: Map<String, Recipe>, known: Set<List<String>>, saved: Map<String, Map<String, Score>>,
+                onSave: (Stage, String, Map<String, Score>) -> Unit) =
+        Builder(services, previous, known, resolve, ::withProxy, check, { withContext(io) { probe.tcpOpen(it) } }, versions, saved, onSave)
 
     private suspend fun withProxy(recipe: Recipe, block: suspend (Int) -> Unit) {
         val port = ProxyProcess.freePort()
@@ -133,6 +203,11 @@ class Checks(private val app: App) {
                 }
             }.awaitAll()
         }
+    }
+
+    fun stopDetect() {
+        detectJob?.cancel()
+        detectState.update { list -> list.filter { it.kind != null }.map { it.copy(stopped = it.withBypass == null) } }
     }
 
     private fun put(d: Detection) = detectState.update { list -> list.map { if (it.host == d.host) d else it } }

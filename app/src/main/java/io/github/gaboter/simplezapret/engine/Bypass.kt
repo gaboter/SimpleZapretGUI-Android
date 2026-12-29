@@ -42,6 +42,8 @@ object Bypass {
     private fun send(context: Context, action: String) = ContextCompat.startForegroundService(context, intent(context, action))
     private fun intent(context: Context, action: String) = Intent(context, BypassService::class.java).setAction(action)
 
+    fun online(context: Context): Boolean = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
+
     /** Сеть под туннелем. Само приложение в туннель не входит, поэтому видит её напрямую. */
     fun network(context: Context): Network {
         val cm = context.getSystemService(ConnectivityManager::class.java)

@@ -15,14 +15,23 @@ object Launcher {
     fun choices(s: Settings, network: Network): List<Choice> {
         val report = s.report(network)
         return Services.enabled(s.disabledServices, s.mySites).map { service ->
-            val fixed = if (s.strategy == Settings.AUTO) null else Recipes.byId(s.strategy)
+            val fixed = if (s.strategy == Settings.AUTO) null else s.recipe(s.strategy)
             val pick = report?.picks?.get(service.id)
             when {
                 fixed != null -> Choice(service, fixed)
-                pick != null -> Choice(service, pick.order.mapNotNull(Recipes::byId).ifEmpty { DEFAULT })
+                pick != null -> Choice(service, pick.order.mapNotNull(s::recipe).ifEmpty { DEFAULT })
                 else -> Choice(service, DEFAULT)
             }
         }
+    }
+
+    /** Стратегия, с которой каждый сервис начинает сейчас. */
+    fun current(s: Settings, network: Network): Map<String, Recipe> {
+        if (s.strategy == Recipes.CUSTOM_ID && s.customArgs.isNotBlank()) {
+            val own = Recipe(Recipes.CUSTOM_ID, "Своя", CommandLine.split(s.customArgs))
+            return Services.enabled(s.disabledServices, s.mySites).associate { it.id to own }
+        }
+        return choices(s, network).associate { it.service.id to it.order.first() }
     }
 
     fun command(s: Settings, network: Network, port: Int, dir: File): List<String> {

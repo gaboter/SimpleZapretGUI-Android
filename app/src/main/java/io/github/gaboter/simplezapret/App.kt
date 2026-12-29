@@ -7,6 +7,7 @@ import io.github.gaboter.simplezapret.data.Reports
 import io.github.gaboter.simplezapret.data.SettingsStore
 import io.github.gaboter.simplezapret.data.Traffic
 import io.github.gaboter.simplezapret.data.Updates
+import io.github.gaboter.simplezapret.engine.Builds
 import io.github.gaboter.simplezapret.engine.Checks
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -29,4 +30,5 @@ class App : Application() {
 
     /** Живёт вместе с приложением: автотест не прерывается, если повернуть экран. */
     val checks by lazy { Checks(this) }
+    val builds by lazy { Builds(this) }
 }

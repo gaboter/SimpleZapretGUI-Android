@@ -21,6 +21,7 @@ data class Detection(
     val kind: Kind? = null,          // null — ещё проверяется
     val notes: List<String> = emptyList(),
     val withBypass: Boolean? = null, // открылся ли сайт через обход
+    val stopped: Boolean = false,    // проверку с обходом прервал человек
 )
 
 /**

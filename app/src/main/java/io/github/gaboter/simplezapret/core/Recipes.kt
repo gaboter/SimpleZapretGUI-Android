@@ -1,6 +1,9 @@
 package io.github.gaboter.simplezapret.core
 
+import kotlinx.serialization.Serializable
+
 /** Один способ обмануть DPI: набор параметров ByeDPI для одной группы. */
+@Serializable
 data class Recipe(val id: String, val title: String, val args: List<String>)
 
 object Recipes {

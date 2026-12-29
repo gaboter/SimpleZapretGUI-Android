@@ -29,11 +29,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.gaboter.simplezapret.App
 import io.github.gaboter.simplezapret.BuildConfig
 import io.github.gaboter.simplezapret.core.Hosts
+import io.github.gaboter.simplezapret.core.Recipe
 import io.github.gaboter.simplezapret.data.Journal
 import io.github.gaboter.simplezapret.data.Settings
 import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.data.Updates
 import io.github.gaboter.simplezapret.engine.Bypass
+import io.github.gaboter.simplezapret.engine.BuildService
 import io.github.gaboter.simplezapret.engine.BypassState
 import io.github.gaboter.simplezapret.engine.resumeAfterUpdate
 import kotlinx.coroutines.Dispatchers
@@ -45,18 +47,24 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as App
-    private val apps = MutableStateFlow<List<AppInfo>>(emptyList())
+    private val apps = MutableStateFlow<List<AppInfo>?>(null)
     private val report = MutableStateFlow("")
     private var reload: Job? = null
+    /** Экран, который просит открыть уведомление. */
+    private var jump by mutableStateOf<Route?>(null)
+    private var building: Set<String> = emptySet()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) Bypass.start(this)
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { askVpn() }
+    // без уведомлений подбор тоже идёт, просто его не видно в шторке
+    private val buildNotice = registerForActivityResult(ActivityResultContracts.RequestPermission()) { app.builds.start(building) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) follow(intent)
         // пока идёт установка, отметку трогать рано: приложение ещё старое
         if (app.updates.state.value == Update.None) resumeAfterUpdate(app)
         setContent {
@@ -72,12 +80,16 @@ class MainActivity : ComponentActivity() {
             val reportText by report.collectAsState()
             var uptime by remember { mutableLongStateOf(0L) }
             var traffic by remember { mutableLongStateOf(app.traffic.month()) }
+            val build by app.builds.run.collectAsStateWithLifecycle()
+            val trial by app.checks.trial.collectAsStateWithLifecycle()
+            var online by remember { mutableStateOf(Bypass.online(this)) }
             var network by remember { mutableStateOf(Bypass.network(this)) }
 
             LaunchedEffect(bypass) {
                 if (bypass != BypassState.Busy) app.checks.checkHealth()
                 while (true) {
                     (bypass as? BypassState.On)?.let { uptime = (SystemClock.elapsedRealtime() - it.since) / 1000 }
+                    online = Bypass.online(this@MainActivity)
                     network = Bypass.network(this@MainActivity)
                     traffic = app.traffic.month()
                     delay(1000)
@@ -90,11 +102,18 @@ class MainActivity : ComponentActivity() {
             }
             AppScreen(
                 UiState(bypass, uptime, settings, network, health, test, detections, appList, journal,
-                    BuildConfig.VERSION_NAME, found, crashed, reportText, traffic),
-                actions,
+                    BuildConfig.VERSION_NAME, found, crashed, reportText, traffic, online, build, trial),
+                actions, jump = jump, onJump = { jump = null },
             )
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        follow(intent)
+    }
+
+    private fun follow(intent: Intent) { if (intent.action == BuildService.OPEN) jump = Route.BUILD }
 
     private val actions = object : Actions() {
         override fun toggle() {
@@ -107,8 +126,24 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun checkHealth() = app.checks.checkHealth()
-        override fun startTest() = app.checks.startTest()
+        override fun startTest(services: Set<String>) = app.checks.startTest(services)
         override fun stopTest() = app.checks.stopTest()
+        override fun closeTest() = app.checks.closeTest()
+        override fun enableBest() = app.checks.enableBest()
+        override fun tryRecipe(recipe: Recipe) = app.checks.tryRecipe(recipe)
+
+        override fun startBuild(services: Set<String>) {
+            building = services
+            if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS)) {
+                buildNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else app.builds.start(services)
+        }
+        override fun resumeBuild() = app.builds.resume()
+        override fun restartBuild() = app.builds.restart()
+        override fun stopBuild(keep: Boolean) = app.builds.stop(keep)
+        override fun acceptBuild(enable: Boolean) = app.builds.accept(enable)
+        override fun closeBuild() = app.builds.close()
+        override fun stopDetect() = app.checks.stopDetect()
         override fun detect(text: String) = app.checks.detect(Hosts.parse(text).take(20))
 
         override fun settings(change: (Settings) -> Settings) {
