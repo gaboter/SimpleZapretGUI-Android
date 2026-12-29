@@ -89,7 +89,7 @@ class Reports(private val context: Context, private val settings: () -> Settings
             "Стратегия: ${s.strategy}. Только список: ${yes(s.onlyListed)}, защищённый DNS: ${yes(s.secureDns)}, " +
                 "без QUIC: ${yes(s.blockQuic)}, автозапуск: ${yes(s.autostart)}, своих сайтов: ${s.mySites.size}, " +
                 "приложений мимо обхода: ${s.excludedApps.size}",
-            "Автотест\n" + picks.ifEmpty { "ещё не запускали" },
+            "Подбор\n" + picks.ifEmpty { "ещё не запускали" },
             "Ошибки\n" + errors().ifEmpty { "нет" },
             "Журнал\n" + Journal.lines.value.takeLast(100).joinToString("\n").ifEmpty { "пусто" },
         ).joinToString("\n\n")

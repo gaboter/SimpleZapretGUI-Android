@@ -52,7 +52,7 @@ class Nav(start: List<Place>) {
         fun trail(route: Route, arg: String = ""): List<Place> {
             val tab = when (route) {
                 Route.HOME, Route.STRATEGIES, Route.DETECTOR, Route.SETTINGS -> return listOf(Place(route))
-                Route.TEST, Route.BUILD, Route.STRATEGY, Route.CUSTOM -> Route.STRATEGIES
+                Route.SEARCH, Route.STRATEGY, Route.CUSTOM -> Route.STRATEGIES
                 else -> Route.SETTINGS
             }
             return listOf(Place(tab), Place(route, arg))
@@ -139,8 +139,7 @@ private fun Screen(p: Place, s: UiState, a: Actions, nav: Nav) = key(p) {
     when (p.route) {
         Route.HOME -> Home(s, a, nav)
         Route.STRATEGIES -> Strategies(s, a, nav)
-        Route.TEST -> Test(s, a, nav)
-        Route.BUILD -> BuildScreen(s, a, nav)
+        Route.SEARCH -> SearchScreen(s, a, nav)
         Route.STRATEGY -> StrategyScreen(p.arg, s, a, nav)
         Route.CUSTOM -> Custom(s, a, nav)
         Route.DETECTOR -> DetectorScreen(s, a, nav)

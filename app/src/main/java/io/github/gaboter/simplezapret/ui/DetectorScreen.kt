@@ -86,7 +86,7 @@ private fun DetectionCard(d: Detection, settings: Settings, a: Actions, nav: Nav
     }
     val listed = Services.enabled(emptySet(), settings.mySites).any { sv -> sv.hosts.any { d.host == it || d.host.endsWith(".$it") } }
     if (!listed && d.withBypass != null) Button("Добавить в мои сайты", Look.TEXT) { a.settings { it.copy(mySites = (it.mySites + d.host).distinct()) } }
-    if (listed && d.withBypass == false) Button("Подобрать стратегию", Look.TEXT) { nav.jump(Route.BUILD) }
+    if (listed && d.withBypass == false) Button("Подобрать стратегию", Look.TEXT) { nav.jump(Route.SEARCH) }
 }
 
 @Composable

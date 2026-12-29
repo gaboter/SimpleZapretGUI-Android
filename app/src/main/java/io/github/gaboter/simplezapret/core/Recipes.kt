@@ -51,6 +51,10 @@ object Recipes {
         r("b-rec2", "Запись TLS и дальний разрез", "-r5+s -s25+s"),
         r("b-s35", "Два разреза в имени", "-s5+s -s35+s"),
         r("b-rec9", "Запись TLS и подпись MD5", "-s4+sn -r9+s -Qr -n www.google.com -S"),
+        // найдены случайным перебором: без SACK сервер не выдаёт провайдеру, что часть запроса опоздала
+        r("y-mid", "Перестановка посередине имени без SACK", "-d0+sm -Y"),
+        r("y-far", "Дальние перестановки без SACK", "-d50+s -d100 -Y"),
+        r("y-end", "Перестановка в конце имени без SACK", "-d1+se -d50 -Y"),
     )
 
     fun byId(id: String?): Recipe? = if (id == NONE.id) NONE else ALL.firstOrNull { it.id == id }

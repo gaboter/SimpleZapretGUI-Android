@@ -64,7 +64,7 @@ object Packet {
         return if (tail < 0) parts else parts.take(tail + 1)
     }
 
-    /** Короткое название приёма, собранного автоподбором. */
+    /** Короткое название приёма, собранного подбором. */
     fun title(args: List<String>): String {
         val list = cuts(args)
         val named = list.map { c ->

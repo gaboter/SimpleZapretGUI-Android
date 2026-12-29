@@ -1,15 +1,22 @@
 package io.github.gaboter.simplezapret.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.gaboter.simplezapret.core.*
 import io.github.gaboter.simplezapret.data.Settings
-import io.github.gaboter.simplezapret.engine.BuildRun
 import io.github.gaboter.simplezapret.engine.Launcher
+import io.github.gaboter.simplezapret.engine.SearchRun
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -26,99 +33,84 @@ fun day(ms: Long): String {
 
 fun UiState.services() = Services.enabled(settings.disabledServices, settings.mySites)
 
-/** Строка стратегии: рисунок, название, оценка. */
-@Composable
-fun StrategyLine(args: List<String>, title: String, sub: String? = null, score: Score?, onClick: (() -> Unit)? = null) =
-    Line(title, sub, onClick = onClick, left = { PacketMark(args) }) { Percent(score) }
-
-/** Что сейчас включено для каждого сервиса. */
-@Composable
-fun NowRows(s: UiState, services: List<Service> = s.services(), open: ((String) -> Unit)? = null) {
-    val current = Launcher.current(s.settings, s.network)
-    Rows(services, 104.dp) { sv ->
-        val r = current[sv.id] ?: return@Rows
-        StrategyLine(r.args, sv.title, r.title, s.settings.score(s.network, sv.id, r.id), open?.let { { it(r.id) } })
-    }
+/** Что включено на самом деле: одна стратегия на всё или своя у каждого сервиса. */
+fun UiState.working(): List<String> {
+    val current = Launcher.current(settings, network)
+    val names = services().mapNotNull { sv -> current[sv.id]?.firstOrNull()?.let { sv.title to it.title } }
+    return names.map { it.second }.distinct().singleOrNull()?.let { listOf(it) } ?: names.map { (service, title) -> "$service: $title" }
 }
 
-private fun args(id: String, set: Settings) =
-    if (id == Recipes.CUSTOM_ID) CommandLine.split(set.customArgs) else set.recipe(id)?.args.orEmpty()
+private fun UiState.byService(id: String): String? {
+    val scores = settings.scores(network, id)
+    return services().mapNotNull { sv -> scores[sv.id]?.let { "${sv.title} ${it.percent}%" } }.joinToString(", ").ifEmpty { null }
+}
+
+@Composable
+private fun Radio(on: Boolean) = Box(
+    Modifier.size(24.dp).border(2.dp, if (on) C.accent else C.quiet, CircleShape), Alignment.Center,
+) { if (on) Box(Modifier.size(12.dp).clip(CircleShape).background(C.accent)) }
+
+/** Строка выбора: нажатие сразу включает, стрелка открывает подробности. */
+@Composable
+private fun Choose(title: String, sub: String?, on: Boolean, score: Score?, more: String?, onMore: () -> Unit = {}, onClick: () -> Unit) =
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).selectable(on, role = Role.RadioButton, onClick = onClick).heightIn(min = 64.dp)
+                .padding(start = 16.dp, end = if (more == null) 16.dp else 4.dp, top = 12.dp, bottom = 12.dp),
+            Arrangement.spacedBy(16.dp), Alignment.CenterVertically,
+        ) {
+            Radio(on)
+            Column(Modifier.weight(1f)) {
+                Label(title)
+                if (sub != null) Label(sub, T.small)
+            }
+            if (score != null) Percent(score)
+        }
+        if (more != null) IconButton(Icons.chevron, more, C.quiet, onMore)
+    }
 
 @Composable
 fun Strategies(s: UiState, a: Actions, nav: Nav) {
     val set = s.settings
-    val report = set.report(s.network)
-    val open = { id: String -> nav.open(Route.STRATEGY, id) }
+    val choose = { id: String -> a.settings { it.copy(strategy = id) } }
     val all: @Composable ColumnScope.() -> Unit = {
-        Group("Все стратегии", "${Recipes.ALL.size}") {
-            val list = Recipes.ALL.map { it to report?.total(it.id)?.takeIf { x -> x.total > 0 } }.sortedByDescending { it.second?.rate ?: -1.0 }
-            Rows(list, 104.dp) { (r, score) -> StrategyLine(r.args, r.title, null, score) { open(r.id) } }
+        val list = (set.mine.map { it.recipe } + Recipes.ALL).map { it to set.total(s.network, it.id) }
+            .sortedWith(compareByDescending<Pair<Recipe, Score?>> { it.second?.percent ?: -1 }.thenByDescending { it.second?.sure ?: 0.0 })
+        val tested = list.any { it.second != null }
+        Group("Одна на всё", if (tested) "Сколько сайтов открылось" else null) {
+            Rows(list, 56.dp) { (r, score) ->
+                Choose(r.title, s.byService(r.id) ?: "Не проверена".takeIf { tested }, set.strategy == r.id, score, "Подробнее: ${r.title}",
+                    { nav.open(Route.STRATEGY, r.id) }) { choose(r.id) }
+            }
         }
     }
-    Page("Стратегии", s, side = all) {
-        val fixed = set.strategy != Settings.AUTO
-        val tested = report != null
-        when {
-            fixed -> Group("Сейчас работает") {
-                Card {
-                    val id = set.strategy
-                    val own = id == Recipes.CUSTOM_ID
-                    StrategyLine(args(id, set), set.strategyTitle, "Одна на все сервисы, выбрана вручную",
-                        report?.total(id)?.takeIf { it.total > 0 }) { if (own) nav.open(Route.CUSTOM) else open(id) }
-                    Divider(56.dp)
-                    Line(if (tested) "Вернуть подобранные" else "Вернуть обычную", "Своя для каждого сервиса", Icons.refresh,
-                        { a.settings { it.copy(strategy = Settings.AUTO) } }) {}
-                }
-            }
-            tested -> Group("Сейчас работают", report.time.takeIf { it > 0 }?.let { "Подобраны " + day(it).removePrefix("сегодня ") }) { NowRows(s, open = open) }
-            else -> TextCard {
-                PacketMark(listOf("-d1", "-s0+sm"))
-                Label("Найдём то, что работает у вас", T.title)
-                Label("Провайдеры блокируют по-разному. Автотест проверит ${Recipes.ALL.size} способов на YouTube, Discord и ваших сайтах. " +
-                    "Обход можно не выключать.", T.small)
-                Button("Запустить автотест", Look.MAIN, Modifier.fillMaxWidth().padding(top = 8.dp)) { nav.open(Route.TEST) }
-            }
+    Page("Стратегии", s, side = all, bar = {
+        val (text, look) = when (s.search) {
+            is SearchRun.Working -> "Идёт подбор, проверено ${s.search.progress.tried}" to Look.SECOND
+            is SearchRun.Paused -> "Подбор на паузе" to Look.SECOND
+            is SearchRun.Interrupted -> "Продолжить подбор" to Look.MAIN
+            is SearchRun.Done -> "Подбор закончен, итог" to Look.MAIN
+            else -> "Найти лучшую" to Look.MAIN
         }
-        Group(if (tested || fixed) "Найти лучше" else "Другие способы") {
-            Card {
-                if (tested || fixed) {
-                    Line("Автотест", "Проверит ${Recipes.ALL.size} готовых и выберет лучшие", Icons.gauge, { nav.open(Route.TEST) })
-                    Divider(56.dp)
-                }
-                Line("Автоподбор", when (s.build) {
-                    is BuildRun.Working -> "Идёт подбор"
-                    is BuildRun.Paused -> "На паузе из-за смены сети"
-                    is BuildRun.Interrupted -> "Прервался, можно продолжить"
-                    is BuildRun.Done -> "Закончен, посмотрите итог"
-                    else -> if (tested || fixed) "Соберёт новую, если готовые не справились" else "Нужен, если автотест не помог"
-                },
-                    Icons.wand, { nav.open(Route.BUILD) })
-                Divider(56.dp)
-                Line("Своя строка", "Параметры ByeDPI вручную", Icons.edit, { nav.open(Route.CUSTOM) })
-            }
-        }
-        if (set.mine.isNotEmpty()) Group("Мои стратегии", "${set.mine.size}") {
-            Rows(set.mine, 104.dp) { m -> StrategyLine(m.args, m.title, "Собрана " + day(m.time).substringBefore(" в "), m.total) { open(m.id) } }
+        Button(text, look, Modifier.fillMaxWidth()) { nav.open(Route.SEARCH) }
+    }) {
+        Card {
+            val picked = set.report(s.network)
+            val auto = Launcher.current(set.copy(strategy = Settings.AUTO), s.network)
+            Choose("Лучшая для каждого сервиса",
+                if (picked == null) "Подбора ещё не было, работает обычная"
+                else s.services().mapNotNull { sv -> auto[sv.id]?.firstOrNull()?.let { "${sv.title}: ${it.title}" } }.joinToString("\n"),
+                set.strategy == Settings.AUTO, set.total(s.network, Settings.AUTO), null) { choose(Settings.AUTO) }
+            Divider(56.dp)
+            Choose("Своя строка", set.customArgs.ifBlank { "Параметры ByeDPI вручную" }, set.strategy == Recipes.CUSTOM_ID, null, "Изменить свою строку",
+                { nav.open(Route.CUSTOM) }) { if (set.customArgs.isBlank()) nav.open(Route.CUSTOM) else choose(Recipes.CUSTOM_ID) }
         }
     }
 }
 
 /** Сколько адресов каждого сервиса открылось. */
 @Composable
-private fun Scores(services: List<Service>, score: (Service) -> Score?) = Rows(services) { sv ->
-    Line(sv.title) {
-        val x = score(sv)
-        if (x == null) Label("Не проверена", T.small.of(C.quiet)) else Label("${x.ok} из ${x.total}", T.body.medium().of(scoreColor(x)))
-    }
-}
-
-@Composable
-private fun PacketCard(title: String?, args: List<String>, name: String? = null) = TextCard {
-    if (title != null) Label(title, T.small)
-    PacketView(args)
-    if (name != null) Label(name)
-    Label(shortArgs(args), T.mono)
-}
+private fun Scores(services: List<Service>, score: (Service) -> Score?) = Rows(services) { sv -> Line(sv.title) { Percent(score(sv)) } }
 
 @Composable
 fun StrategyScreen(id: String, s: UiState, a: Actions, nav: Nav) {
@@ -129,8 +121,6 @@ fun StrategyScreen(id: String, s: UiState, a: Actions, nav: Nav) {
     if (r == null) { LaunchedEffect(Unit) { nav.back() }; return }
     val sheets = LocalSheets.current
     val trial = s.trial?.takeIf { it.id == id }
-    val services = s.services()
-    val current = Launcher.current(set, s.network)
     Page("Стратегия", s, nav::back,
         tools = {
             if (mine != null) IconButton(Icons.trash, "Удалить стратегию") {
@@ -143,29 +133,14 @@ fun StrategyScreen(id: String, s: UiState, a: Actions, nav: Nav) {
             }
         },
         bar = {
-            if (mine == null) {
-                if (set.strategy == id) Button("Вернуть подобранные", modifier = Modifier.fillMaxWidth()) { a.settings { it.copy(strategy = Settings.AUTO) } }
-                else Button("Включить для всех сервисов", Look.MAIN, Modifier.fillMaxWidth()) { a.settings { it.copy(strategy = id) } }
-            }
+            if (set.strategy == id) Button("Вернуть лучшую для каждого", modifier = Modifier.fillMaxWidth()) { a.settings { it.copy(strategy = Settings.AUTO) } }
+            else Button("Включить для всех сервисов", Look.MAIN, Modifier.fillMaxWidth()) { a.settings { it.copy(strategy = id) } }
             Button(if (trial?.running == true) "Проверяю" else "Проверить ещё раз", modifier = Modifier.fillMaxWidth(), enabled = trial?.running != true) { a.tryRecipe(r) }
         },
         side = {
             if (trial?.error != null) Label(trial.error, T.small.of(C.error))
-            if (mine != null) Group("Для чего включена") {
-                Rows(services) { sv ->
-                    val on = set.strategy == Settings.AUTO && current[sv.id]?.id == id
-                    val own = set.score(s.network, sv.id, id)?.let { "${it.percent}%" } ?: "Не проверена"
-                    val other = current[sv.id]?.takeIf { !on }?.let { ", работает «${it.title}»" }.orEmpty()
-                    ToggleLine(sv.title, own + other, on) { v ->
-                        a.settings { it.assign(s.network, sv.id, id, v).copy(strategy = Settings.AUTO) }
-                    }
-                }
-            } else {
-                val report = set.reports[s.network]
-                Group(report?.time?.takeIf { it > 0 }?.let { "Автотест " + day(it) } ?: "Автотеста ещё не было") {
-                    Scores(services) { trial?.scores?.get(it.id) ?: report?.scores?.get(id)?.get(it.id) }
-                }
-            }
+            val scores = set.scores(s.network, id)
+            Group("Сколько открылось") { Scores(s.services()) { trial?.scores?.get(it.id) ?: scores[it.id] } }
         },
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -173,9 +148,13 @@ fun StrategyScreen(id: String, s: UiState, a: Actions, nav: Nav) {
                 Label(r.title, T.screen, Modifier.weight(1f, false))
                 if (mine != null) IconButton(Icons.edit, "Переименовать") { sheets.shown = { Rename(mine.title, { sheets.shown = null }) { t -> a.settings { it.rename(id, t) } } } }
             }
-            if (mine == null) Label(Packet.explain(r.args), T.small)
+            if (mine != null) Label("Найдена " + day(mine.time) + ". " + Packet.title(r.args), T.small)
+            Label(Packet.explain(r.args), T.small)
         }
-        PacketCard(mine?.let { "Собрана " + day(it.time) }, r.args, mine?.let { Packet.title(it.args) })
+        TextCard {
+            PacketView(r.args)
+            Label(shortArgs(r.args), T.mono)
+        }
     }
 }
 
@@ -184,7 +163,7 @@ private fun ColumnScope.Rename(old: String, close: () -> Unit, save: (String) ->
     var text by remember { mutableStateOf(old) }
     val done = { if (text.isNotBlank()) { save(text.trim().take(40)); close() } }
     Label("Название стратегии", T.title, Modifier.padding(bottom = 8.dp))
-    Field(text, "Название", { text = it }, type = androidx.compose.ui.text.input.KeyboardType.Text, onDone = done)
+    Field(text, "Название", { text = it }, type = KeyboardType.Text, onDone = done)
     Button("Сохранить", Look.MAIN, Modifier.fillMaxWidth(), text.isNotBlank(), done)
     Button("Отмена", modifier = Modifier.fillMaxWidth(), onClick = close)
 }
@@ -215,7 +194,7 @@ fun Custom(s: UiState, a: Actions, nav: Nav) {
                 PacketView(args)
             }
             if (good && checked == text && trial != null && !trial.running) {
-                if (trial.error != null) Label(trial.error, T.small.of(C.error)) else Group("Открылось") { Scores(s.services()) { trial.scores[it.id] } }
+                if (trial.error != null) Label(trial.error, T.small.of(C.error)) else Group("Сколько открылось") { Scores(s.services()) { trial.scores[it.id] } }
             }
         },
     ) {

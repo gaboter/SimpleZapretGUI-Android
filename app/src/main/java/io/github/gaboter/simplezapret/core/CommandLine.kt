@@ -24,8 +24,11 @@ object CommandLine {
         "-T", "5",         // если пропадают и подтверждения; молчание сайта ловит SZG_RESPONSE_MS
     )
 
-    /** Одна стратегия на всё — для автотеста. */
+    /** Одна стратегия на всё — для подбора. */
     fun single(port: Int, recipe: Recipe) = base(port) + recipe.args
+
+    /** Все попытки одного сервиса подряд. */
+    fun chain(order: List<Recipe>) = (0 until ATTEMPTS).flatMap { i -> (if (i == 0) emptyList() else listOf(ON_FAIL)) + order[i % order.size].args }
 
     /** Своя строка параметров: порт и адрес задаёт приложение. */
     fun custom(port: Int, args: String) = base(port) + split(args)

@@ -25,13 +25,13 @@ object Launcher {
         }
     }
 
-    /** Стратегия, с которой каждый сервис начинает сейчас. */
-    fun current(s: Settings, network: Network): Map<String, Recipe> {
+    /** Цепочка каждого сервиса: чем он открывается сейчас. */
+    fun current(s: Settings, network: Network): Map<String, List<Recipe>> {
         if (s.strategy == Recipes.CUSTOM_ID && s.customArgs.isNotBlank()) {
-            val own = Recipe(Recipes.CUSTOM_ID, "Своя", CommandLine.split(s.customArgs))
-            return Services.enabled(s.disabledServices, s.mySites).associate { it.id to own }
+            val own = Recipe(Recipes.CUSTOM_ID, "Своя строка", CommandLine.split(s.customArgs))
+            return Services.enabled(s.disabledServices, s.mySites).associate { it.id to listOf(own) }
         }
-        return choices(s, network).associate { it.service.id to it.order.first() }
+        return choices(s, network).associate { it.service.id to it.order }
     }
 
     fun command(s: Settings, network: Network, port: Int, dir: File): List<String> {
@@ -45,6 +45,6 @@ object Launcher {
         writeText(s.hosts.joinToString("\n"))
     }
 
-    /** Пока автотеста не было. Эти открывали YouTube и не ломали Discord. */
+    /** Пока подбора не было. Эти открывали YouTube и не ломали Discord. */
     val DEFAULT: List<Recipe> = listOf("o1-d", "dmid", "f-mid").map { Recipes.byId(it)!! }
 }

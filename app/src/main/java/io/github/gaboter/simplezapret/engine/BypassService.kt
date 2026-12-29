@@ -268,7 +268,6 @@ class BypassService : VpnService() {
     private fun notification(): Notification = NotificationCompat.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_status)
         .setContentTitle("Обход работает")
-        .setContentText("Трафик не идёт через чужие серверы")
         .setContentIntent(openApp())
         .setOngoing(true)
         .addAction(0, "Отключить", PendingIntent.getService(this, 1,

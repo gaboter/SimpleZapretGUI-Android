@@ -11,7 +11,6 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -35,7 +34,7 @@ import io.github.gaboter.simplezapret.data.Settings
 import io.github.gaboter.simplezapret.data.Update
 import io.github.gaboter.simplezapret.data.Updates
 import io.github.gaboter.simplezapret.engine.Bypass
-import io.github.gaboter.simplezapret.engine.BuildService
+import io.github.gaboter.simplezapret.engine.SearchService
 import io.github.gaboter.simplezapret.engine.BypassState
 import io.github.gaboter.simplezapret.engine.resumeAfterUpdate
 import kotlinx.coroutines.Dispatchers
@@ -52,14 +51,13 @@ class MainActivity : ComponentActivity() {
     private var reload: Job? = null
     /** Экран, который просит открыть уведомление. */
     private var jump by mutableStateOf<Route?>(null)
-    private var building: Set<String> = emptySet()
 
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == RESULT_OK) Bypass.start(this)
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { askVpn() }
     // без уведомлений подбор тоже идёт, просто его не видно в шторке
-    private val buildNotice = registerForActivityResult(ActivityResultContracts.RequestPermission()) { app.builds.start(building) }
+    private val searchNotice = registerForActivityResult(ActivityResultContracts.RequestPermission()) { app.searches.start() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
@@ -71,7 +69,6 @@ class MainActivity : ComponentActivity() {
             val bypass by Bypass.state.collectAsStateWithLifecycle()
             val settings by app.settings.flow.collectAsStateWithLifecycle()
             val health by app.checks.health.collectAsStateWithLifecycle()
-            val test by app.checks.test.collectAsStateWithLifecycle()
             val detections by app.checks.detections.collectAsStateWithLifecycle()
             val journal by Journal.lines.collectAsStateWithLifecycle()
             val appList by apps.collectAsState()
@@ -80,7 +77,7 @@ class MainActivity : ComponentActivity() {
             val reportText by report.collectAsState()
             var uptime by remember { mutableLongStateOf(0L) }
             var traffic by remember { mutableLongStateOf(app.traffic.month()) }
-            val build by app.builds.run.collectAsStateWithLifecycle()
+            val search by app.searches.run.collectAsStateWithLifecycle()
             val trial by app.checks.trial.collectAsStateWithLifecycle()
             var online by remember { mutableStateOf(Bypass.online(this)) }
             var network by remember { mutableStateOf(Bypass.network(this)) }
@@ -95,14 +92,9 @@ class MainActivity : ComponentActivity() {
                     delay(1000)
                 }
             }
-            LaunchedEffect(test.running) {
-                // автотест длится пару минут: погасший экран его бы притормозил
-                if (test.running) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
             AppScreen(
-                UiState(bypass, uptime, settings, network, health, test, detections, appList, journal,
-                    BuildConfig.VERSION_NAME, found, crashed, reportText, traffic, online, build, trial),
+                UiState(bypass, uptime, settings, network, health, detections, appList, journal,
+                    BuildConfig.VERSION_NAME, found, crashed, reportText, traffic, online, search, trial),
                 actions, jump = jump, onJump = { jump = null },
             )
         }
@@ -113,7 +105,7 @@ class MainActivity : ComponentActivity() {
         follow(intent)
     }
 
-    private fun follow(intent: Intent) { if (intent.action == BuildService.OPEN) jump = Route.BUILD }
+    private fun follow(intent: Intent) { if (intent.action == SearchService.OPEN) jump = Route.SEARCH }
 
     private val actions = object : Actions() {
         override fun toggle() {
@@ -126,23 +118,17 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun checkHealth() = app.checks.checkHealth()
-        override fun startTest(services: Set<String>) = app.checks.startTest(services)
-        override fun stopTest() = app.checks.stopTest()
-        override fun closeTest() = app.checks.closeTest()
-        override fun enableBest() = app.checks.enableBest()
         override fun tryRecipe(recipe: Recipe) = app.checks.tryRecipe(recipe)
 
-        override fun startBuild(services: Set<String>) {
-            building = services
+        override fun startSearch() {
             if (Build.VERSION.SDK_INT >= 33 && !allowed(Manifest.permission.POST_NOTIFICATIONS)) {
-                buildNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else app.builds.start(services)
+                searchNotice.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else app.searches.start()
         }
-        override fun resumeBuild() = app.builds.resume()
-        override fun restartBuild() = app.builds.restart()
-        override fun stopBuild(keep: Boolean) = app.builds.stop(keep)
-        override fun acceptBuild(enable: Boolean) = app.builds.accept(enable)
-        override fun closeBuild() = app.builds.close()
+        override fun resumeSearch() = app.searches.resume()
+        override fun finishSearch() = app.searches.finish()
+        override fun cancelSearch() = app.searches.cancel()
+        override fun closeSearch() = app.searches.close()
         override fun stopDetect() = app.checks.stopDetect()
         override fun detect(text: String) = app.checks.detect(Hosts.parse(text).take(20))
 

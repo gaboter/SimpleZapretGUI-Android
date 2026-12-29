@@ -9,7 +9,6 @@ import io.github.gaboter.simplezapret.data.Updates
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import kotlin.test.*
-import kotlinx.coroutines.test.runTest
 
 class CoreTest {
     private fun ip(s: String) = InetAddress.getByName(s)
@@ -79,50 +78,6 @@ class CoreTest {
         for (s in listOf("192.168.1.1", "10.0.0.5", "172.16.0.1", "172.31.255.255", "224.0.0.1", "127.0.0.1", "169.254.1.1")) assertFalse(inside(s), s)
         for (s in listOf("1.1.1.1", "8.8.8.8", "172.15.0.1", "172.32.0.1", "192.167.0.1", "162.159.1.1", "223.255.255.255", "11.0.0.1")) assertTrue(inside(s), s)
         assertTrue(Routes.public.size < 60)
-    }
-
-    // ------------------------------------------------ автотест
-    private fun service(id: String) = Service(id, id, listOf("$id.com"), listOf(Target("$id.com"), Target("cdn.$id.com")))
-    private val a = Recipe("a", "a", listOf("-d1")); private val b = Recipe("b", "b", listOf("-s1")); private val c = Recipe("c", "c", listOf("-o1"))
-
-    /** open: стратегия, сайт, номер проверки этой пары → код */
-    private fun auto(services: List<Service>, open: (String, String, Int) -> Code): AutoTest {
-        val ports = mutableMapOf<Int, String>(); val turns = mutableMapOf<String, Int>()
-        return AutoTest(listOf(a, b, c), services, { listOf(ip("1.1.1.1")) },
-            { r, block -> val port = synchronized(ports) { (ports.size + 1).also { ports[it] = r.id } }; block(port) },
-            { t, _, port, _ -> val r = ports[port]!!; open(r, t.host, turns.merge("$r ${t.host}", 1, Int::plus)!!) },
-            clock = { 0 })
-    }
-
-    @Test fun `каждому сервису своя стратегия и запасная`() = runTest {
-        val r = auto(listOf(service("x"), service("y"))) { recipe, host, _ ->
-            if (recipe == "a" && "x" in host || recipe == "b" && "y" in host || recipe == "c" && !host.startsWith("cdn")) Code.OK else Code.RESET
-        }.run { _, _ -> }
-        assertEquals(TestReport.Pick("a", "c"), r.picks["x"]); assertEquals(TestReport.Pick("b", "c"), r.picks["y"])
-    }
-
-    @Test fun `случайная удача в первом круге не побеждает`() = runTest {
-        val r = auto(listOf(service("x"))) { recipe, _, n ->
-            when (recipe) { "a" -> if (n <= 2) Code.OK else Code.TIMEOUT; "b" -> Code.OK; else -> Code.RESET }
-        }.run { _, _ -> }
-        assertEquals("b", r.picks["x"]!!.main); assertEquals(Score(20, 20), r.scores["b"]!!["x"])
-    }
-
-    @Test fun `незаблокированный сервис остаётся без обхода, безнадёжный — без выбора`() = runTest {
-        assertEquals("none", auto(listOf(service("x"))) { _, _, _ -> Code.OK }.run { _, _ -> }.picks["x"]!!.main)
-        assertTrue(auto(listOf(service("x"))) { _, _, _ -> Code.RESET }.run { _, _ -> }.picks.isEmpty())
-    }
-
-    @Test fun `при равенстве обход не нужен`() = runTest {
-        // у сервисов разные финалисты, и порядок в общем списке финала другой
-        val r = auto(listOf(service("x"), service("y"))) { recipe, h, _ -> if ("y" in h || recipe == "c") Code.OK else Code.RESET }.run { _, _ -> }
-        assertEquals("c", r.picks["x"]!!.main); assertEquals("none", r.picks["y"]!!.main)
-    }
-
-    @Test fun `коды, не зависящие от стратегии, в оценку не идут, ход доходит до конца`() = runTest {
-        var last: Progress? = null
-        val r = auto(listOf(service("x"))) { _, h, _ -> if (h.startsWith("cdn")) Code.UNSUPPORTED else Code.OK }.run { p, _ -> last = p }
-        assertEquals(Score(10, 10), r.scores["none"]!!["x"]); assertEquals(last!!.total, last!!.done)
     }
 
     // ------------------------------------------------ детектор

@@ -15,7 +15,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.gaboter.simplezapret.core.Services
 import io.github.gaboter.simplezapret.data.Traffic
-import io.github.gaboter.simplezapret.engine.BuildRun
+import io.github.gaboter.simplezapret.engine.SearchRun
 import io.github.gaboter.simplezapret.engine.BypassState
 
 @Composable
@@ -46,12 +46,10 @@ fun Home(s: UiState, a: Actions, nav: Nav) = BoxWithConstraints(Modifier.fillMax
                 is BypassState.Failed -> { Label("Не включилось", T.screen.of(C.error)); Label(b.reason, second) }
             }
         }
-        val build = s.build
-        val (place, text) = when {
-            build is BuildRun.Working -> Route.BUILD to "Идёт автоподбор, этап ${build.progress.stage.ordinal + 1} из 5"
-            build is BuildRun.Paused -> Route.BUILD to "Автоподбор на паузе"
-            s.test.running -> Route.TEST to "Идёт автотест"
-            else -> Route.STRATEGIES to s.settings.strategyTitle
+        val (place, text) = when (s.search) {
+            is SearchRun.Working -> Route.SEARCH to "Идёт подбор, проверено ${s.search.progress.tried}"
+            is SearchRun.Paused -> Route.SEARCH to "Подбор на паузе"
+            else -> Route.STRATEGIES to s.working().joinToString("\n")
         }
         Row(
             Modifier.widthIn(max = 316.dp).fillMaxWidth().clip(RoundedCornerShape(D.field)).background(C.card)
@@ -62,6 +60,7 @@ fun Home(s: UiState, a: Actions, nav: Nav) = BoxWithConstraints(Modifier.fillMax
                 Label("Стратегия", T.small)
                 Label(text)
             }
+            if (place == Route.STRATEGIES) s.settings.total(s.network, s.settings.strategy)?.let { Percent(it) }
             Icon(Icons.chevron, C.quiet)
         }
         if (s.health.isNotEmpty()) FlowRow(

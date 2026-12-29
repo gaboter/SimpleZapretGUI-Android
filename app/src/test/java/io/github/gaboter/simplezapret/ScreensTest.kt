@@ -68,56 +68,49 @@ class ScreensTest {
     }
 
     private val first = UiState(health = mapOf("discord" to false, "youtube" to null))
-    private val own = Builder.recipe("-d1 -d3+s")
-    private val built = state.copy(settings = state.settings.withBuilt(Network.WIFI,
-        listOf(BuildItem("my", "Мои сайты", Score(3, 6), Score(6, 6), own)), true, System.currentTimeMillis()))
-    private fun working(stage: Stage) = state.copy(build = BuildRun.Working(BuildProgress(stage, if (stage == Stage.BLOCKED) Recipes.NONE else own,
-        Stage.entries.filter { it <= stage }.associateWith { listOf("Discord", "Перестановка", "Вариант 12 из 40", "Круг 3 из 4", "Круг 1 из 4")[it.ordinal] },
-        if (stage < Stage.POSITION) emptyMap() else mapOf("discord" to Found(own, Score(10, 10)), "my" to Found(Recipes.ALL[0], Score(4, 6)))), Network.WIFI))
-    private fun done(dead: List<String>, vararg items: BuildItem) = state.copy(build = BuildRun.Done(BuildResult(items.toList(), dead, 62), Network.WIFI))
-    private val youtube = BuildItem("youtube", "YouTube", open = true)
-    private val discord = BuildItem("discord", "Discord", Score(44, 48), Score(48, 48), own)
-    private val my = BuildItem("my", "Мои сайты", Score(12, 24), Score(20, 24), own)
+    private val own = Search.recipe(listOf("-d1", "-d3+s"))
+    private val measured = Recipes.ALL.mapIndexed { i, r -> Tried(r, 4, mapOf("youtube|a|1.3" to Score(44 - i, 48), "discord|b|1.3" to Score(maxOf(0, 40 - i * 2), 40), "my|c|1.3" to Score(8 - i / 6, 8))) } +
+        Tried(own, 9, mapOf("youtube|a|1.3" to Score(107, 108), "discord|b|1.3" to Score(88, 90), "my|c|1.3" to Score(18, 18)))
+    private val youtube = FoundItem("youtube", "YouTube", Score(44, 48), Score(48, 48), listOf(own, Recipes.ALL[0]), true)
+    private val discord = FoundItem("discord", "Discord", Score(40, 40), Score(40, 40), listOf(Recipes.byId("d1-mid")!!))
+    private val my = FoundItem("my", "Мои сайты", Score(2, 8), Score(8, 8), listOf(own), true)
+    private fun result(dead: List<String>, vararg items: FoundItem) = SearchResult(items.toList(), dead, 318, measured)
+    private val built = state.copy(settings = state.settings.withResult(Network.WIFI, result(emptyList(), youtube, discord, my), System.currentTimeMillis()))
+    private fun working(stage: Stage, part: Float? = null) = built.copy(search = SearchRun.Working(SearchProgress(stage, 127, 194, part,
+        mapOf("youtube" to Found(own, Score(43, 44)), "discord" to Found(Recipes.ALL[2], Score(40, 40))),
+        if (stage == Stage.SEARCH) listOf("i.ytimg.com", "signal.org") else emptyList()), Network.WIFI))
+    private fun done(dead: List<String>, vararg items: FoundItem) = built.copy(search = SearchRun.Done(result(dead, *items)))
 
-    @Test fun homeOn() = shot("phone-home-on")
+    @Test fun homeOn() = shot("phone-home-on", built)
     @Test fun homeOff() = shot("phone-home-off", first)
     @Test fun homeBusy() = shot("phone-home-busy", UiState(BypassState.Busy))
     @Test fun homeCrash() = shot("phone-home-crash", state.copy(crashed = true))
-    @Test fun homeBuild() = shot("phone-home-build", working(Stage.POSITION))
+    @Test fun homeBuild() = shot("phone-home-search", working(Stage.SEARCH))
     @Test @Config(qualifiers = SMALL) fun homeFailedSmall() =
         shot("small-home-failed", UiState(BypassState.Failed("ByeDPI не запускается. Попробуйте другую стратегию"), health = mapOf("discord" to false, "youtube" to false)))
     @Test @Config(qualifiers = SMALL) fun crashSmall() = shot("small-crash", state.copy(crashed = true))
 
-    @Test fun strategies() = shot("phone-strategies", start = Route.STRATEGIES)
+    @Test fun strategies() = shot("phone-strategies", built, Route.STRATEGIES)
     @Test fun strategiesFirst() = shot("phone-strategies-first", first, Route.STRATEGIES)
-    @Test fun strategiesFixed() = shot("phone-strategies-fixed", state.copy(settings = state.settings.copy(strategy = "f-t6")), Route.STRATEGIES)
-    @Test fun strategiesMine() = shot("phone-strategies-mine", built, Route.STRATEGIES)
-    @Test fun strategy() = shot("phone-strategy", start = Route.STRATEGY, arg = "d1-mid")
+    @Test fun strategiesFixed() = shot("phone-strategies-fixed", built.copy(settings = built.settings.copy(strategy = own.id, customArgs = "-d1 -s3+s")), Route.STRATEGIES)
+    @Test @Config(qualifiers = SMALL) fun strategiesSmall() = shot("small-strategies", built, Route.STRATEGIES)
+    @Test fun strategy() = shot("phone-strategy", built, Route.STRATEGY, "d1-mid")
     @Test fun strategyMine() = shot("phone-strategy-mine", built, Route.STRATEGY, own.id)
-    @Test @Config(qualifiers = SMALL) fun strategyLongSmall() = shot("small-strategy", start = Route.STRATEGY, arg = "b-long")
+    @Test @Config(qualifiers = SMALL) fun strategyLongSmall() = shot("small-strategy", built, Route.STRATEGY, "b-long")
     @Test fun custom() = shot("phone-custom", state.copy(settings = state.settings.copy(customArgs = "-d1 -s3+s -r1+s"), trial = Trial("custom", false, mapOf("youtube" to Score(20, 24)))), Route.CUSTOM)
     @Test fun customWrong() = shot("phone-custom-wrong", state.copy(settings = state.settings.copy(customArgs = "-d1 -p 1080")), Route.CUSTOM)
 
-    @Test fun test() = shot("phone-test", start = Route.TEST)
-    @Test fun testRunning() = shot("phone-test-running", state.copy(test = TestRun(true, Progress(14, 36, "x", false, "o-sni"), scores)), Route.TEST)
-    @Test fun testFinal() = shot("phone-test-final", state.copy(test = TestRun(true, Progress(14, 36, "x", true, "d1", 2), scores)), Route.TEST)
-    private val all = setOf("youtube", "discord", "my")
-    @Test fun testDone() = shot("phone-test-done", state.copy(test = TestRun(scores = scores, finished = true, services = all)), Route.TEST)
-    @Test fun testStopped() = shot("phone-test-stopped", state.copy(test = TestRun(scores = scores, stopped = true, services = all)), Route.TEST)
-    @Test fun testNothing() = shot("phone-test-nothing", state.copy(test = TestRun(scores = mapOf("d1" to mapOf("youtube" to Score(0, 12))), finished = true, services = all)), Route.TEST)
-    @Test fun testOffline() = shot("phone-test-offline", state.copy(online = false), Route.TEST)
-
-    @Test fun build() = shot("phone-build", start = Route.BUILD)
-    @Test fun buildUntested() = shot("phone-build-untested", first, Route.BUILD)
-    @Test fun buildBlocked() = shot("phone-build-1", working(Stage.BLOCKED), Route.BUILD)
-    @Test fun buildPosition() = shot("phone-build-3", working(Stage.POSITION), Route.BUILD)
-    @Test fun buildDone() = shot("phone-build-done", done(emptyList(), youtube, discord, my), Route.BUILD)
-    @Test fun buildPart() = shot("phone-build-part", done(listOf("flibusta.is"), discord, my.copy(after = Score(12, 24))), Route.BUILD)
-    @Test fun buildSame() = shot("phone-build-same", done(emptyList(), discord.copy(after = Score(44, 48)), my.copy(after = Score(8, 24))), Route.BUILD)
-    @Test fun buildNothing() = shot("phone-build-nothing", done(emptyList(), BuildItem("my", "Мои сайты", Score(0, 24))), Route.BUILD)
-    @Test fun buildPaused() = shot("phone-build-paused", state.copy(network = Network.MOBILE, build = BuildRun.Paused(Stage.POSITION, Network.WIFI)), Route.BUILD)
-    @Test fun buildInterrupted() = shot("phone-build-interrupted", state.copy(build = BuildRun.Interrupted(Stage.POSITION, Network.WIFI)), Route.BUILD)
-    @Test @Config(qualifiers = SMALL) fun buildSmall() = shot("small-build-3", working(Stage.POSITION), Route.BUILD)
+    @Test fun search() = shot("phone-search", built, Route.SEARCH)
+    @Test fun searchOffline() = shot("phone-search-offline", first.copy(online = false, settings = Settings(searchMinutes = 10)), Route.SEARCH)
+    @Test fun searchReady() = shot("phone-search-1", working(Stage.READY, .4f), Route.SEARCH)
+    @Test fun searchNew() = shot("phone-search-2", working(Stage.SEARCH), Route.SEARCH)
+    @Test fun searchCompare() = shot("phone-search-3", working(Stage.COMPARE, .75f), Route.SEARCH)
+    @Test fun searchDone() = shot("phone-search-done", done(listOf("flibusta.is"), youtube, discord, my), Route.SEARCH)
+    @Test fun searchNothing() = shot("phone-search-nothing", done(emptyList(), FoundItem("my", "Мои сайты", Score(0, 24))), Route.SEARCH)
+    @Test fun searchPaused() = shot("phone-search-paused", state.copy(network = Network.MOBILE, search = SearchRun.Paused(Network.WIFI)), Route.SEARCH)
+    @Test fun searchInterrupted() = shot("phone-search-interrupted", state.copy(search = SearchRun.Interrupted(Network.WIFI)), Route.SEARCH)
+    @Test fun searchFailed() = shot("phone-search-failed", state.copy(search = SearchRun.Failed("Нет интернета или не отвечает DNS")), Route.SEARCH)
+    @Test @Config(qualifiers = SMALL) fun searchSmall() = shot("small-search", working(Stage.SEARCH), Route.SEARCH)
 
     @Test fun detector() = shot("phone-detector", start = Route.DETECTOR)
     @Test fun detectorFirst() = shot("phone-detector-first", first, Route.DETECTOR)
@@ -134,15 +127,13 @@ class ScreensTest {
     @Test fun aboutLoading() = shot("phone-about-loading", state.copy(update = Update.Loading(.4f)), Route.ABOUT)
     @Test fun report() = shot("phone-report", state.copy(report = "SimpleZapret 1.1.0\n\nОшибки\nнет"), Route.REPORT)
 
-    @Test @Config(qualifiers = TABLET) fun tabletStrategies() = shot("tablet-strategies")
+    @Test @Config(qualifiers = TABLET) fun tabletStrategies() = shot("tablet-strategies", built)
     @Test @Config(qualifiers = TABLET) fun tabletFirst() = shot("tablet-strategies-first", first)
-    @Test @Config(qualifiers = TABLET) fun tabletTest() = shot("tablet-test", state.copy(test = TestRun(true, Progress(14, 36, "x", false, "o-sni"), scores)), Route.TEST)
-    @Test @Config(qualifiers = TABLET) fun tabletBuild() = shot("tablet-build", working(Stage.POSITION), Route.BUILD)
-    @Test @Config(qualifiers = TABLET) fun tabletBuildDone() = shot("tablet-build-done", done(emptyList(), youtube, discord, my), Route.BUILD)
+    @Test @Config(qualifiers = TABLET) fun tabletSearch() = shot("tablet-search", working(Stage.SEARCH), Route.SEARCH)
+    @Test @Config(qualifiers = TABLET) fun tabletDone() = shot("tablet-search-done", done(listOf("flibusta.is"), youtube, discord, my), Route.SEARCH)
     @Test @Config(qualifiers = TABLET) fun tabletDetector() = shot("tablet-detector", start = Route.DETECTOR)
     @Test @Config(qualifiers = TABLET) fun tabletSettings() = shot("tablet-settings", start = Route.SETTINGS)
     @Test @Config(qualifiers = TABLET) fun tabletSites() = shot("tablet-sites", start = Route.SITES)
-    @Test @Config(qualifiers = TABLET) fun tabletNothing() = shot("tablet-build-nothing", done(emptyList(), BuildItem("my", "Мои сайты", Score(0, 24))), Route.BUILD)
     @Test @Config(qualifiers = TABLET) fun tabletAbout() = shot("tablet-about", state.copy(update = Update.Latest), Route.ABOUT)
 
     // ------------------------------------------------ поведение
@@ -194,25 +185,48 @@ class ScreensTest {
         assertTrue(now.mySites.size == 1)
     }
 
-    @Test fun buildStartsOnlyForWhatIsBroken() {
-        var started: Set<String>? = null
-        open(start = Route.STRATEGIES, a = object : Actions() { override fun startBuild(services: Set<String>) { started = services } })
-        tap("Автоподбор")
-        rule.onNodeWithText("Начать подбор").performClick()
-        assertEquals(setOf("discord", "my"), started)      // YouTube уже открывается на 100%
+    @Test fun strategyIsChosenInOneTap() {
+        var now by mutableStateOf(built.settings)
+        rule.setContent { AppScreen(built.copy(settings = now), object : Actions() {
+            override fun settings(change: (Settings) -> Settings) { now = change(now) }
+        }, Route.STRATEGIES) }
+        assertEquals(Settings.AUTO, now.strategy)
+        rule.onNode(isSelectable() and hasText(Recipes.ALL[1].title)).performScrollTo().performClick().assertIsSelected()
+        assertEquals(Recipes.ALL[1].id, now.strategy)
+        rule.onNode(isSelectable() and hasText("Лучшая для каждого сервиса")).performScrollTo().assertIsNotSelected().performClick()
+        assertEquals(Settings.AUTO, now.strategy)
+        // пустую свою строку включать нечем, открывается её экран
+        rule.onNode(isSelectable() and hasText("Своя строка")).performClick()
+        rule.onNodeWithText("Сохранить и включить").assertExists()
+        assertEquals(Settings.AUTO, now.strategy)
     }
 
-    @Test fun stoppingBuildAsksFirst() {
-        var kept: Boolean? = null
-        open(working(Stage.POSITION), Route.BUILD, object : Actions() { override fun stopBuild(keep: Boolean) { kept = keep } })
+    @Test fun searchStartsWithChosenTime() {
+        var now by mutableStateOf(built.settings); var started = 0
+        rule.setContent { AppScreen(built.copy(settings = now), object : Actions() {
+            override fun settings(change: (Settings) -> Settings) { now = change(now) }
+            override fun startSearch() { started++ }
+        }, Route.STRATEGIES) }
+        rule.onNodeWithText("Найти лучшую").performClick()
+        rule.onNodeWithText("Без ограничения").assertExists()
+        rule.onNodeWithContentDescription("Сколько искать").performTouchInput { click(centerLeft) }
+        assertEquals(3, now.searchMinutes)
+        rule.onNodeWithContentDescription("Сколько искать").performTouchInput { swipeRight(left, right - 2) }
+        assertEquals(0, now.searchMinutes)
+        rule.onNodeWithText("Начать").performClick()
+        assertEquals(1, started)
+    }
+
+    @Test fun stoppingSearchAsksFirst() {
+        var finished = 0
+        open(working(Stage.SEARCH), Route.SEARCH, object : Actions() { override fun finishSearch() { finished++ } })
         rule.onNodeWithText("Остановить").performClick()
-        assertEquals(null, kept)
-        save("phone-build-stop")
-        rule.onNodeWithText("Продолжить подбор").performClick()
+        save("phone-search-stop")
+        rule.onNodeWithText("Искать дальше").performClick()
         rule.onNodeWithText("Остановить подбор?").assertDoesNotExist()
         rule.onNodeWithText("Остановить").performClick()
-        rule.onNodeWithText("Сохранить и остановить").performClick()
-        assertEquals(true, kept)
+        rule.onNodeWithText("Включить лучшую из найденных").performClick()
+        assertEquals(1, finished)
     }
 
     @Test fun ownStrategyIsRenamedAndDeleted() {
@@ -223,16 +237,16 @@ class ScreensTest {
         rule.onNodeWithContentDescription("Переименовать").performClick()
         rule.onNodeWithContentDescription("Название").performTextReplacement("Домашняя")
         rule.onNodeWithText("Сохранить").performClick()
-        assertEquals("Домашняя", now.mine.single().title)
+        assertEquals("Домашняя", now.recipe(own.id)!!.title)
         rule.onNodeWithContentDescription("Удалить стратегию").performClick()
         rule.onNodeWithText("Удалить").performClick()
         rule.waitForIdle()
-        assertTrue(now.mine.isEmpty())
-        rule.onNodeWithText("Все стратегии").assertExists()
+        assertEquals(null, now.recipe(own.id))
+        rule.onNodeWithText("Одна на всё").assertExists()
     }
 
-    @Test fun notificationOpensBuild() {
-        rule.setContent { AppScreen(working(Stage.STABLE), Actions(), jump = Route.BUILD) }
-        rule.onNodeWithText("Проверка на стабильность").assertExists()
+    @Test fun notificationOpensSearch() {
+        rule.setContent { AppScreen(working(Stage.SEARCH), Actions(), jump = Route.SEARCH) }
+        rule.onNodeWithText("Собираю новые").assertExists()
     }
 }
