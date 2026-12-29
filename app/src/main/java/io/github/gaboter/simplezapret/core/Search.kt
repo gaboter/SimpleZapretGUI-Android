@@ -162,8 +162,10 @@ class Search(
         val top = young.sortedByDescending { t -> t.score(s).let { it.rate + sqrt(.15 / it.total) } }.take(3)
         val special = hard.flatMap { c -> young.filter { (it.cases[c.key]?.ok ?: 0) > 0 }.sortedByDescending { it.hope(c.key) }.take(2) }.take(4)
         // кто ещё ни разу не ошибся и дальше всех прошёл, доводится до конца: иначе его вечно оттесняли бы новички
-        val clean = young.filter { t -> t.score(s).let { it.ok == it.total } }.sortedByDescending { it.rounds }.take(2)
-        (clean + top + special).map { it.recipe }.distinct()
+        val clean = young.filter { t -> t.score(s).let { it.ok == it.total } }.sortedByDescending { it.rounds }.take(4)
+        // лидеры, чтобы первое место опиралось на много проверок
+        val leaders = young.sortedByDescending { it.worth(s) }.take(4)
+        (clean + leaders + top + special).map { it.recipe }.distinct()
     }
 
     private fun fresh(work: List<Service>, hard: Map<String, List<Case>>): List<Recipe> = synchronized(lock) {
@@ -174,7 +176,10 @@ class Search(
             }.map { Genes.of(it.recipe.args) }.filter { it.cuts.isNotEmpty() }
         buildList {
             var guard = 0
-            while (size < BATCH && guard++ < BATCH * 20) {
+            // пока много непроверенных удач, новые только отнимали бы у них время
+            val waiting = work.sumOf { s -> tried.values.count { it.rounds < 3 && it.score(s.id).let { x -> x.ok > 0 && x.ok == x.total } } }
+            val size = if (waiting > BATCH) BATCH / 4 else BATCH
+            while (this.size < size && guard++ < BATCH * 20) {
                 val g = when {
                     parents.isEmpty() || random.nextInt(3) == 0 -> Genes.random(random)
                     random.nextBoolean() -> parents.random(random).cross(parents.random(random), random)

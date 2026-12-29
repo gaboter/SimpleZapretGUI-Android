@@ -85,6 +85,21 @@ class SearchTest {
         assertEquals("было 50%, стало 100%", i.copy(before = Score(24, 48)).change)
     }
 
+    @Test fun `в шумной сети побеждает надёжная, а не везучая`() = runTest {
+        val sites = Service("x", "X", listOf("x.com"), List(6) { Target("s$it.x.com") })
+        // большинство открывает девять раз из десяти, редкие — почти всегда
+        fun good(r: String) = "-Y" in r && "+s" in r && "-d" in r
+        var right = 0
+        val seen = mutableListOf<String>()
+        for (seed in 1..10) {
+            val rnd = Random(seed); checks = 0
+            val i = search(listOf(sites), minutes = 1, clock = { checks * 6L }) { r, _, _ -> rnd.nextDouble() < if (good(r)) .985 else .91 }.run { }.items.single()
+            if (good(i.order.first().args.joinToString(" "))) right++
+            seen += "${i.firstAfter}"
+        }
+        assertTrue(right >= 9, "$right из 10: $seen")
+    }
+
     @Test fun `без ограничения ищет, пока не остановят`() = runTest {
         lateinit var s: Search
         s = search { _, _, _ -> false }
